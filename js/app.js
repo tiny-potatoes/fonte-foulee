@@ -1,0 +1,1028 @@
+import { h, icon, todayISO, fmt, fmtSigned, fmtDate, fmtDateLong, relDay, daysBetween, addDays, parseNum, fmtDur, fmtRest,
+  uid, norm, toast, download, sleep } from './util.js';
+import * as S from './store.js';
+import * as L from './logic.js';
+import * as C from './coach.js';
+import { lineChart } from './charts.js';
+
+export const APP_NAME = 'Fonte & Foulée';
+const VERSION = '1.0.0';
+const root = document.getElementById('app');
+let db = null;
+const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
+const TABS = [['home', 'Accueil', 'home'], ['muscu', 'Muscu', 'dumbbell'], ['sprint', 'Sprint', 'bolt'], ['corps', 'Corps', 'scale'], ['coach', 'Coach', 'sparkles']];
+const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+const me = () => db.profiles.find((p) => p.id === db.active) || db.profiles[0];
+const mine = (list) => list.filter((x) => x.pid === me().id);
+const byDate = (a, b) => a.date.localeCompare(b.date);
+const byDateDesc = (a, b) => b.date.localeCompare(a.date) || (b.start || 0) - (a.start || 0);
+const save = () => S.save();
+
+// =============================================================== Composants
+const PageHead = (title, sub, action) => h('div', { class: 'page-head' },
+  h('div', {}, h('h1', {}, title), sub ? h('p', { class: 'muted' }, sub) : null), action || null);
+const Section = (title, action, ...kids) => h('section', { class: 'section' },
+  h('div', { class: 'section-head' }, h('h2', {}, title), action || null), kids);
+const Empty = (ic, text, action) => h('div', { class: 'empty' }, icon(ic, 28), h('p', {}, text), action || null);
+const Field = (label, input, hint) => h(['INPUT', 'SELECT', 'TEXTAREA'].includes(input?.tagName) ? 'label' : 'div', { class: 'field' }, h('span', { class: 'label' }, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
+const Btn = (label, onclick, cls = 'ghost', ic = null, extra = {}) => h('button', { class: 'btn ' + cls, onclick, type: 'button', ...extra }, ic ? icon(ic, 18) : null, label);
+function Seg(opts, value, onChange) {
+  return h('div', { class: 'seg', role: 'tablist' }, opts.map(([v, lab]) =>
+    h('button', { class: 'seg-btn' + (v === value ? ' on' : ''), role: 'tab', 'aria-selected': String(v === value), onclick: () => onChange(v) }, lab)));
+}
+function Chips(opts, value, onChange, cls = '') {
+  return h('div', { class: 'chips ' + cls }, opts.map(([v, lab]) =>
+    h('button', { class: 'chip-btn' + (v === value ? ' on' : ''), type: 'button', onclick: () => onChange(v) }, lab)));
+}
+const Stat = ({ label, value, unit, sub, tone, onclick, ic }) => h(onclick ? 'button' : 'div', { class: 'stat ' + (tone || ''), onclick },
+  h('span', { class: 'stat-label' }, ic ? icon(ic, 15) : null, label),
+  h('span', { class: 'stat-value' }, value, unit ? h('small', {}, unit) : null),
+  sub ? h('span', { class: 'stat-sub' }, sub) : null);
+const numInput = (value, oninput, extra = {}) => h('input', { class: 'input', inputMode: 'decimal', value: value ?? '', oninput, autocomplete: 'off', ...extra });
+function Row({ ic, tone, title, sub, right, onclick }) {
+  return h('button', { class: 'row', onclick, type: 'button' },
+    h('span', { class: 'row-ic ' + (tone || '') }, icon(ic, 20)),
+    h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, title), sub ? h('span', { class: 'row-sub' }, sub) : null),
+    right ? h('span', { class: 'row-right' }, right) : null, icon('right', 18));
+}
+
+// =============================================================== Sheets (panneaux)
+const sheets = [];
+function openSheet(title, build, opts = {}) {
+  const body = h('div', { class: 'sheet-body' });
+  const s = { opts, body };
+  const panel = h('div', { class: 'sheet' + (opts.full ? ' full' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    h('div', { class: 'sheet-head' }, h('h2', {}, title),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Fermer', onclick: () => closeSheet(s) }, icon('x'))), body);
+  const ov = h('div', { class: 'overlay', onclick: (e) => { if (e.target === ov) closeSheet(s); } }, panel);
+  s.el = ov;
+  s.refresh = () => { const y = body.scrollTop; body.replaceChildren(...[].concat(build(s)).flat(Infinity).filter((x) => x != null && x !== false)); body.scrollTop = y; };
+  s.refresh();
+  document.body.append(ov);
+  document.body.classList.add('noscroll');
+  sheets.push(s);
+  requestAnimationFrame(() => ov.classList.add('open'));
+  return s;
+}
+function closeSheet(s) {
+  s = s || sheets.at(-1);
+  if (!s) return;
+  const i = sheets.indexOf(s);
+  if (i >= 0) sheets.splice(i, 1);
+  s.el.classList.remove('open');
+  setTimeout(() => s.el.remove(), 220);
+  if (!sheets.length) document.body.classList.remove('noscroll');
+  s.opts.onClose?.();
+}
+const closeAllSheets = () => { while (sheets.length) closeSheet(); };
+function confirmSheet(msg, okLabel = 'Confirmer', danger = false) {
+  return new Promise((res) => {
+    let done = false;
+    const s = openSheet('Confirmation', () => [h('p', { class: 'confirm-msg' }, msg),
+      h('div', { class: 'row2' }, Btn('Annuler', () => { done = true; closeSheet(s); res(false); }),
+        Btn(okLabel, () => { done = true; closeSheet(s); res(true); }, danger ? 'danger' : 'primary'))],
+    { onClose: () => { if (!done) res(false); } });
+  });
+}
+
+// =============================================================== Minuteur de repos
+let rest = null, audio = null;
+const restEl = h('div', { class: 'rest hidden', role: 'timer' });
+const restTxt = h('strong', {}), restBar = h('span', { class: 'rest-bar' }), restLab = h('span', { class: 'rest-lab' }, 'Repos');
+restEl.append(h('span', { class: 'rest-track' }, restBar), icon('timer', 18), restLab, restTxt,
+  h('button', { class: 'rest-btn', type: 'button', onclick: () => adjustRest(-15) }, '−15'),
+  h('button', { class: 'rest-btn', type: 'button', onclick: () => adjustRest(15) }, '+15'),
+  h('button', { class: 'rest-btn', type: 'button', 'aria-label': 'Arrêter', onclick: () => { rest = null; updateRest(); } }, icon('x', 16)));
+function startRest(sec) {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume?.(); } catch { audio = null; }
+  rest = { end: Date.now() + sec * 1000, total: sec, fired: false };
+  updateRest();
+}
+function adjustRest(d) { if (!rest) return; rest.end += d * 1000; rest.total = Math.max(5, rest.total + d); rest.fired = false; restEl.classList.remove('done'); updateRest(); }
+function beep() {
+  if (!audio) return;
+  try {
+    [0, 0.25].forEach((t) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.25, audio.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + t + 0.2);
+      o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.21);
+    });
+  } catch { /* */ }
+}
+function updateRest() {
+  document.body.classList.toggle('resting', !!rest);
+  if (!rest) { restEl.classList.add('hidden'); restEl.classList.remove('done'); return; }
+  const left = Math.max(0, (rest.end - Date.now()) / 1000);
+  restEl.classList.remove('hidden');
+  restTxt.textContent = left > 0 ? fmtDur(Math.ceil(left)) : 'GO !';
+  restLab.textContent = left > 0 ? 'Repos' : 'Série suivante';
+  restBar.style.width = `${Math.min(100, (1 - left / rest.total) * 100)}%`;
+  if (left <= 0 && !rest.fired) {
+    rest.fired = true;
+    restEl.classList.add('done');
+    navigator.vibrate?.([250, 120, 250]);
+    beep();
+    notify('Repos terminé', 'Allez, série suivante 💪');
+    const r = rest;
+    setTimeout(() => { if (rest === r) { rest = null; updateRest(); } }, 5000);
+  }
+}
+async function notify(title, body) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+    const reg = await navigator.serviceWorker?.getRegistration();
+    reg ? reg.showNotification(title, { body, icon: 'icons/icon-192.png', tag: 'ff' }) : new Notification(title, { body });
+  } catch { /* */ }
+}
+setInterval(() => {
+  document.querySelectorAll('[data-since]').forEach((el) => { el.textContent = fmtDur((Date.now() - Number(el.dataset.since)) / 1000); });
+  updateRest();
+}, 500);
+
+// =============================================================== Rendu principal
+function render() {
+  if (!db) return;
+  if (!db.profiles.length) return renderOnboarding();
+  const p = me();
+  db.active = p.id;
+  const views = { home: Home, muscu: Muscu, sprint: Sprint, corps: Corps, coach: Coach };
+  const V = views[ui.tab] || Home;
+  root.replaceChildren(
+    h('header', { class: 'top' },
+      h('div', { class: 'brand' }, Logo(26), h('span', {}, APP_NAME)),
+      h('button', { class: 'avatar', type: 'button', style: { '--c': p.color }, 'aria-label': 'Profil et réglages', onclick: openSettings }, p.name.charAt(0).toUpperCase())),
+    h('main', { class: 'view', dataset: { tab: ui.tab } }, V(p)),
+    h('nav', { class: 'tabs' }, TABS.map(([id, lab, ic]) => h('button', { class: 'tab' + (ui.tab === id ? ' on' : ''), dataset: { t: id }, type: 'button',
+      'aria-current': ui.tab === id ? 'page' : null, onclick: () => go(id) }, icon(ic, 23), h('span', {}, lab)))),
+  );
+  if (!restEl.isConnected) document.body.append(restEl);
+}
+function go(tab) {
+  if (location.hash !== '#' + tab) location.hash = tab;
+  else { ui.tab = tab; render(); }
+}
+window.addEventListener('hashchange', () => {
+  ui.tab = location.hash.slice(1) || 'home';
+  closeAllSheets();
+  render();
+  window.scrollTo(0, 0);
+});
+function Logo(size = 40) {
+  return h('svg:svg', { viewBox: '0 0 64 64', width: size, height: size, class: 'logo', 'aria-hidden': 'true' },
+    h('svg:rect', { width: 64, height: 64, rx: 16, fill: '#16181d' }),
+    h('svg:path', { d: 'M14 22h6v20h-6zM44 22h6v20h-6zM8 27h6v10H8zM50 27h6v10h-6zM20 30h24v4H20z', fill: '#c8f031' }),
+    h('svg:path', { d: 'M36 12 28 30h8l-3 22 11-26h-8l4-14z', fill: '#ff6a3d', stroke: '#16181d', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
+}
+
+// =============================================================== Accueil
+function reminderDue(p) {
+  if (!p.remind?.on) return false;
+  const t = todayISO();
+  if (!p.remind.days.includes(new Date().getDay())) return false;
+  return !mine(db.weights).some((w) => w.date === t);
+}
+function Home(p) {
+  const today = todayISO();
+  const ws = mine(db.weights).sort(byDate);
+  const last = ws.at(-1);
+  const ref = ws.filter((w) => daysBetween(w.date, today) <= 30)[0];
+  const delta = last && ref && ref !== last ? last.kg - ref.kg : null;
+  const b = last && p.height ? L.bmi(last.kg, p.height) : null;
+  const wk = L.weekStart(today);
+  const nM = mine(db.workouts).filter((w) => w.date >= wk).length;
+  const nS = mine(db.sprints).filter((s) => s.status === 'done' && s.date >= wk).length;
+  const next = mine(db.sprints).filter((s) => s.status === 'planned' && s.date >= today).sort(byDate)[0];
+  const active = db.activeWorkout && db.activeWorkout.pid === p.id;
+  return [
+    h('section', { class: 'hello' }, h('p', { class: 'eyebrow' }, fmtDateLong(today)),
+      h('h1', {}, 'Salut ', h('span', { class: 'hl', style: { '--c': p.color } }, p.name), ' 👋')),
+    active ? h('button', { class: 'banner lime', onclick: () => go('muscu') }, icon('flame'),
+      h('span', {}, h('strong', {}, 'Séance en cours'), h('small', {}, db.activeWorkout.name)), h('span', { class: 'banner-cta' }, 'Reprendre')) : null,
+    reminderDue(p) ? h('button', { class: 'banner blue', onclick: openWeigh }, icon('bell'),
+      h('span', {}, h('strong', {}, 'Jour de pesée'), h('small', {}, 'Poids + tour de taille, le matin à jeun.')), h('span', { class: 'banner-cta' }, 'Go')) : null,
+    h('div', { class: 'grid2' },
+      Stat({ label: 'Poids', ic: 'scale', value: last ? fmt(last.kg) : '–', unit: 'kg', sub: delta != null ? `${fmtSigned(delta)} kg sur 30 j` : 'Pas encore de pesée', tone: 'blue', onclick: () => { ui.corpsSub = 'poids'; go('corps'); } }),
+      Stat({ label: 'IMC', ic: 'user', value: b ? fmt(b) : '–', sub: b ? L.bmiCat(b).label : 'Renseigne taille + poids', tone: 'blue', onclick: () => go('corps') }),
+      Stat({ label: 'Cette semaine', ic: 'flame', value: String(nM + nS), unit: nM + nS > 1 ? 'séances' : 'séance', sub: `${nM} muscu · ${nS} sprint`, tone: 'lime', onclick: () => go('muscu') }),
+      Stat({ label: 'Prochain sprint', ic: 'bolt', value: next ? relDay(next.date) : '–', sub: next ? L.SPRINT_TYPES[next.type].label : 'Rien de prévu', tone: 'orange', onclick: () => (next ? openSprintSession(next) : go('sprint')) })),
+    h('div', { class: 'quick' },
+      h('button', { class: 'quick-btn lime', onclick: startWorkoutFlow }, icon('dumbbell', 26), h('span', {}, active ? 'Reprendre la séance' : 'Séance muscu')),
+      h('button', { class: 'quick-btn orange', onclick: () => openSprintEditor() }, icon('bolt', 26), h('span', {}, 'Planifier un sprint')),
+      h('button', { class: 'quick-btn blue', onclick: openWeigh }, icon('scale', 26), h('span', {}, 'Me peser'))),
+    Section('Activité récente', null, Recent()),
+  ];
+}
+function Recent() {
+  const items = [
+    ...mine(db.workouts).map((w) => ({ date: w.date, start: w.start, el: () => Row({ ic: 'dumbbell', tone: 'lime', title: w.name || 'Séance muscu',
+      sub: `${fmtDate(w.date)} · ${w.items.length} exo${w.items.length > 1 ? 's' : ''} · ${fmt(workoutVolume(w) / 1000, 1)} t`, onclick: () => openWorkoutDetail(w) }) })),
+    ...mine(db.sprints).filter((s) => s.status === 'done').map((s) => ({ date: s.date, start: 0, el: () => Row({ ic: 'bolt', tone: 'orange',
+      title: s.title || L.SPRINT_TYPES[s.type].label, sub: `${fmtDate(s.date)} · ${L.blocksSummary(s)}`, onclick: () => openSprintSession(s) }) })),
+  ].sort(byDateDesc).slice(0, 6);
+  return items.length ? h('div', { class: 'list' }, items.map((i) => i.el())) : Empty('flame', 'Ta première séance apparaîtra ici.');
+}
+
+// =============================================================== Muscu
+const workoutVolume = (w) => w.items.reduce((a, it) => a + it.sets.filter((s) => s.done).reduce((b, s) => b + (s.kg || 0) * (s.reps || 0), 0), 0);
+function Muscu(p) {
+  if (db.activeWorkout && db.activeWorkout.pid === p.id) return WorkoutView(p);
+  const sub = ui.muscuSub;
+  return [
+    PageHead('Musculation', 'Surcharge progressive automatique.'),
+    Btn('Démarrer une séance', startWorkoutFlow, 'primary wide lime', 'play'),
+    Seg([['hist', 'Historique'], ['ex', 'Exercices'], ['pr', 'Records']], sub, (v) => { ui.muscuSub = v; render(); }),
+    sub === 'hist' ? WorkoutHistory() : sub === 'ex' ? ExerciseList(p) : Records(p),
+  ];
+}
+function WorkoutHistory() {
+  const ws = mine(db.workouts).sort(byDateDesc);
+  if (!ws.length) return Empty('dumbbell', 'Aucune séance pour l’instant. Lance-toi !');
+  return h('div', { class: 'list' }, ws.map((w) => Row({ ic: 'dumbbell', tone: 'lime', title: w.name || 'Séance',
+    sub: `${fmtDate(w.date)} · ${w.items.map((i) => L.getEx(db, i.exId).name).slice(0, 3).join(', ')}${w.items.length > 3 ? '…' : ''}`,
+    right: w.end ? fmtDur((w.end - w.start) / 1000) : null, onclick: () => openWorkoutDetail(w) })));
+}
+function startWorkoutFlow() {
+  if (db.activeWorkout && db.activeWorkout.pid === me().id) return go('muscu');
+  const recent = [];
+  const seen = new Set();
+  for (const w of mine(db.workouts).sort(byDateDesc)) {
+    const k = (w.name || '') + '|' + w.items.map((i) => i.exId).join(',');
+    if (seen.has(k)) continue;
+    seen.add(k); recent.push(w);
+    if (recent.length >= 6) break;
+  }
+  openSheet('Nouvelle séance', () => [
+    Btn('Séance vide', () => createWorkout(null), 'primary wide lime', 'plus'),
+    recent.length ? h('p', { class: 'label mt' }, 'Refaire une séance (charges ajustées automatiquement)') : null,
+    h('div', { class: 'list' }, recent.map((w) => Row({ ic: 'calendar', tone: 'lime', title: w.name || 'Séance',
+      sub: `${fmtDate(w.date)} · ${w.items.map((i) => L.getEx(db, i.exId).name).join(', ')}`, onclick: () => createWorkout(w) }))),
+  ]);
+}
+function planSets(pid, exId, n = 3) {
+  const sg = L.suggest(db, pid, exId);
+  if (sg.plan) return sg.plan.map((s) => ({ kg: s.kg, reps: s.reps, rpe: null, done: false }));
+  return Array.from({ length: n }, () => ({ kg: null, reps: null, rpe: null, done: false }));
+}
+function createWorkout(src) {
+  const p = me();
+  db.activeWorkout = { id: uid(), pid: p.id, date: todayISO(), start: Date.now(), end: null,
+    name: src?.name || `Séance du ${fmtDate(todayISO())}`, notes: '',
+    items: (src?.items || []).map((it) => ({ exId: it.exId, sets: planSets(p.id, it.exId, it.sets.length || 3) })) };
+  save(); closeAllSheets();
+  ui.tab === 'muscu' ? render() : go('muscu');
+}
+function WorkoutView(p) {
+  const w = db.activeWorkout;
+  return [
+    h('div', { class: 'wk-head' },
+      h('p', { class: 'eyebrow lime-t' }, h('span', { class: 'live-dot' }), 'En cours · ', h('span', { dataset: { since: String(w.start) } }, fmtDur((Date.now() - w.start) / 1000))),
+      h('input', { class: 'title-input', value: w.name, maxLength: 60, 'aria-label': 'Nom de la séance', oninput: (e) => { w.name = e.target.value; save(); } })),
+    w.items.length ? w.items.map((it, i) => ExerciseCard(p, w, it, i)) : Empty('dumbbell', 'Ajoute ton premier exercice.'),
+    Btn('Ajouter un exercice', () => openExercisePicker((exId) => { w.items.push({ exId, sets: planSets(p.id, exId) }); save(); render(); }), 'ghost wide dashed', 'plus'),
+    h('div', { class: 'wk-foot' }, Btn('Abandonner', cancelWorkout, 'danger-ghost'), Btn('Terminer la séance', finishWorkout, 'primary lime', 'check')),
+  ];
+}
+function ExerciseCard(p, w, it, idx) {
+  const ex = L.getEx(db, it.exId);
+  const sg = L.suggest(db, p.id, it.exId);
+  const H = L.exHistory(db, p.id, it.exId);
+  const best = H.length ? Math.max(...H.map((x) => x.e1rm)) : 0;
+  const doneN = it.sets.filter((s) => s.done).length;
+  return h('article', { class: 'card ex-card' + (doneN && doneN === it.sets.length ? ' complete' : '') },
+    h('div', { class: 'ex-head' },
+      h('div', {}, h('h3', {}, ex.name), h('p', { class: 'muted small' }, `${ex.muscle} · ${L.EQUIP[ex.equip]} · ${ex.repMin}–${ex.repMax} reps`)),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Options de l’exercice', onclick: () => exerciseMenu(w, idx) }, icon('dots'))),
+    Suggestion(sg, H[0]),
+    h('div', { class: 'sets' },
+      h('div', { class: 'set-row head' }, h('span', {}, 'Série'), h('span', {}, ex.equip === 'pdc' ? 'Lest kg' : 'kg'), h('span', {}, 'Reps'), h('span', {}, 'RPE'), h('span', {})),
+      it.sets.map((s, si) => SetRow(ex, it, s, si, best))),
+    h('div', { class: 'ex-actions' },
+      Btn('Série', () => { const pr = it.sets.at(-1); it.sets.push({ kg: pr?.kg ?? null, reps: pr?.reps ?? null, rpe: null, done: false }); save(); render(); }, 'small ghost', 'plus'),
+      it.sets.length > 1 ? Btn('Retirer', () => { it.sets.pop(); save(); render(); }, 'small ghost muted-btn') : null));
+}
+function Suggestion(sg, last) {
+  const ic = { up: 'up', deload: 'down', new: 'flag', hold: 'shield', reps: 'plus' }[sg.kind];
+  return h('div', { class: 'sugg sugg-' + sg.kind },
+    h('div', { class: 'sugg-top' }, h('span', { class: 'sugg-chip' }, icon(ic, 14), sg.title), h('strong', {}, sg.target)),
+    h('p', {}, sg.why),
+    last ? h('p', { class: 'sugg-last' }, `Dernière fois (${fmtDate(last.date)}) : `, last.sets.map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}`).join(' · ')) : null);
+}
+function SetRow(ex, it, s, si, best) {
+  const kg = numInput(s.kg, (e) => { s.kg = parseNum(e.target.value); save(); }, { class: 'num', placeholder: '0', 'aria-label': `Charge série ${si + 1}`, enterKeyHint: 'next' });
+  const reps = h('input', { class: 'num', inputMode: 'numeric', value: s.reps ?? '', placeholder: '0', autocomplete: 'off', 'aria-label': `Répétitions série ${si + 1}`,
+    oninput: (e) => { const n = parseNum(e.target.value); s.reps = n == null ? null : Math.max(0, Math.round(n)); save(); } });
+  const rpe = h('select', { class: 'rpe', 'aria-label': 'RPE (difficulté ressentie)', onchange: (e) => { s.rpe = e.target.value ? Number(e.target.value) : null; save(); } },
+    h('option', { value: '' }, '–'), [6, 7, 8, 9, 10].map((v) => h('option', { value: String(v), selected: s.rpe === v }, String(v))));
+  return h('div', { class: 'set-row' + (s.done ? ' done' : '') }, h('span', { class: 'idx' }, String(si + 1)), kg, reps, rpe,
+    h('button', { class: 'check' + (s.done ? ' on' : ''), type: 'button', 'aria-label': s.done ? 'Annuler la validation' : 'Valider la série',
+      onclick: () => {
+        if (!s.done) {
+          if (!s.reps) return toast('Indique le nombre de reps');
+          s.done = true;
+          startRest(db.settings.rest);
+          const e = L.e1rm(s.kg || 0, s.reps);
+          if (best > 0 && (s.kg || 0) > 0 && e > best + 0.01) toast(`Record ! 1RM estimé ${fmt(e)} kg`, 'pr');
+        } else s.done = false;
+        save(); render();
+      } }, icon('check', 20)));
+}
+function exerciseMenu(w, idx) {
+  const it = w.items[idx];
+  const sh = openSheet(L.getEx(db, it.exId).name, () => [h('div', { class: 'list' },
+    idx > 0 ? Row({ ic: 'up', title: 'Monter', onclick: () => { [w.items[idx - 1], w.items[idx]] = [w.items[idx], w.items[idx - 1]]; save(); closeSheet(sh); render(); } }) : null,
+    idx < w.items.length - 1 ? Row({ ic: 'down', title: 'Descendre', onclick: () => { [w.items[idx + 1], w.items[idx]] = [w.items[idx], w.items[idx + 1]]; save(); closeSheet(sh); render(); } }) : null,
+    Row({ ic: 'calendar', title: 'Historique & réglages de l’exercice', onclick: () => { closeSheet(sh); openExerciseDetail(it.exId); } }),
+    Row({ ic: 'trash', tone: 'red', title: 'Retirer de la séance', onclick: () => { w.items.splice(idx, 1); save(); closeSheet(sh); render(); } }))]);
+}
+async function cancelWorkout() {
+  if (!(await confirmSheet('Abandonner cette séance ? Les séries saisies seront perdues.', 'Abandonner', true))) return;
+  db.activeWorkout = null; rest = null; save(); render();
+}
+async function finishWorkout() {
+  const w = db.activeWorkout;
+  const items = w.items.map((it) => ({ exId: it.exId, sets: it.sets.filter((s) => s.done && s.reps > 0) })).filter((it) => it.sets.length);
+  if (!items.length) {
+    if (await confirmSheet('Aucune série validée (bouton ✓). Abandonner la séance ?', 'Abandonner', true)) { db.activeWorkout = null; save(); render(); }
+    return;
+  }
+  const prs = [];
+  for (const it of items) {
+    const prev = L.bestE1rm(db, w.pid, it.exId);
+    const now = Math.max(...it.sets.map((s) => L.e1rm(s.kg || 0, s.reps)));
+    if (prev > 0 && now > prev + 0.01) prs.push({ name: L.getEx(db, it.exId).name, now, d: now - prev });
+  }
+  const done = { ...w, items, end: Date.now() };
+  db.workouts.push(done);
+  db.activeWorkout = null; rest = null;
+  save(); render();
+  const sets = items.reduce((a, it) => a + it.sets.length, 0);
+  openSheet('Séance terminée 🔥', () => [
+    h('div', { class: 'grid3' },
+      Stat({ label: 'Durée', value: fmtDur((done.end - done.start) / 1000), tone: 'lime' }),
+      Stat({ label: 'Volume', value: fmt(workoutVolume(done) / 1000, 2), unit: 't', tone: 'lime' }),
+      Stat({ label: 'Séries', value: String(sets), tone: 'lime' })),
+    prs.length ? Section('Nouveaux records', null, h('div', { class: 'list' }, prs.map((r) =>
+      h('div', { class: 'pr-row' }, icon('trophy', 18), h('span', {}, r.name), h('strong', {}, `${fmt(r.now)} kg`), h('small', {}, `${fmtSigned(r.d)} kg`))))) :
+      h('p', { class: 'muted center' }, 'Régularité = progression. La prochaine séance tiendra compte de celle-ci.'),
+    Btn('Fermer', () => closeSheet(), 'primary wide lime'),
+  ]);
+}
+function openWorkoutDetail(w) {
+  const sh = openSheet(w.name || 'Séance', () => [
+    h('p', { class: 'muted' }, `${fmtDateLong(w.date)}${w.end ? ' · ' + fmtDur((w.end - w.start) / 1000) : ''} · ${fmt(workoutVolume(w) / 1000, 2)} t soulevées`),
+    w.items.map((it) => {
+      const ex = L.getEx(db, it.exId);
+      return h('div', { class: 'card tight' }, h('h3', {}, ex.name),
+        h('p', { class: 'sets-inline' }, it.sets.filter((s) => s.done).map((s) => h('span', { class: 'pill' }, `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` @${s.rpe}` : ''}`))));
+    }),
+    h('div', { class: 'row2 mt' },
+      Btn('Supprimer', async () => { if (await confirmSheet('Supprimer définitivement cette séance ?', 'Supprimer', true)) { db.workouts = db.workouts.filter((x) => x.id !== w.id); save(); closeSheet(sh); render(); } }, 'danger-ghost', 'trash'),
+      (db.activeWorkout ? null : Btn('Refaire', () => createWorkout(w), 'primary lime', 'play'))),
+  ]);
+}
+function ExerciseList(p) {
+  const used = new Set(mine(db.workouts).flatMap((w) => w.items.map((i) => i.exId)));
+  const all = L.allExercises(db);
+  return [
+    Btn('Créer un exercice', () => openCustomExercise(), 'ghost wide dashed', 'plus'),
+    L.MUSCLES.map((m) => {
+      const list = all.filter((e) => e.muscle === m);
+      if (!list.length) return null;
+      return h('div', { class: 'group' }, h('p', { class: 'label' }, m), h('div', { class: 'list' }, list.map((e) => {
+        const H = used.has(e.id) ? L.exHistory(db, p.id, e.id) : [];
+        return Row({ ic: 'dumbbell', tone: H.length ? 'lime' : '', title: e.name, sub: H.length ? `Dernier top set : ${fmt(H[0].top, 2)} kg · 1RM ≈ ${fmt(H[0].e1rm)} kg` : `${L.EQUIP[e.equip]} · ${e.repMin}–${e.repMax} reps`,
+          onclick: () => openExerciseDetail(e.id) });
+      })));
+    }),
+  ];
+}
+function Records(p) {
+  const ids = [...new Set(mine(db.workouts).flatMap((w) => w.items.map((i) => i.exId)))];
+  const rows = ids.map((id) => {
+    const H = L.exHistory(db, p.id, id);
+    if (!H.length) return null;
+    const b = H.reduce((a, x) => (x.e1rm > a.e1rm ? x : a));
+    const heavy = H.reduce((a, x) => (x.top > a.top ? x : a));
+    return { id, name: L.getEx(db, id).name, b, heavy };
+  }).filter(Boolean).sort((a, b) => b.b.e1rm - a.b.e1rm);
+  if (!rows.length) return Empty('trophy', 'Tes records s’afficheront après ta première séance.');
+  return h('div', { class: 'list' }, rows.map((r) => Row({ ic: 'trophy', tone: 'yellow', title: r.name,
+    sub: `Plus lourd : ${fmt(r.heavy.top, 2)} kg (${fmtDate(r.heavy.date)})`, right: h('span', { class: 'big-num' }, fmt(r.b.e1rm), h('small', {}, ' kg')), onclick: () => openExerciseDetail(r.id) })));
+}
+function openExercisePicker(onPick) {
+  let q = '', m = 'Tous';
+  const listEl = h('div', { class: 'list' });
+  const fill = () => {
+    const nq = norm(q);
+    const all = L.allExercises(db).filter((e) => (m === 'Tous' || e.muscle === m) && norm(e.name).includes(nq));
+    listEl.replaceChildren(...(all.length ? all.map((e) => Row({ ic: 'dumbbell', title: e.name, sub: `${e.muscle} · ${L.EQUIP[e.equip]}`, onclick: () => { closeSheet(sh); onPick(e.id); } }))
+      : [Empty('dumbbell', 'Aucun exercice trouvé.', Btn('Créer « ' + q.slice(0, 30) + ' »', () => { closeSheet(sh); openCustomExercise(q, onPick); }, 'ghost small'))]));
+  };
+  let chips;
+  const mkChips = () => Chips([['Tous', 'Tous'], ...L.MUSCLES.map((x) => [x, x])], m, (v) => { m = v; const n = mkChips(); chips.replaceWith(n); chips = n; fill(); }, 'scroll');
+  chips = mkChips();
+  const sh = openSheet('Ajouter un exercice', () => [
+    h('input', { class: 'input search', type: 'search', placeholder: 'Rechercher…', value: q, oninput: (e) => { q = e.target.value; fill(); }, autocomplete: 'off' }),
+    chips, listEl, Btn('Créer un exercice personnalisé', () => { closeSheet(sh); openCustomExercise('', onPick); }, 'ghost wide dashed', 'plus'),
+  ], { full: true });
+  fill();
+}
+function openCustomExercise(name = '', onCreated) {
+  const e = { name, muscle: 'Pectoraux', equip: 'machine', repMin: 8, repMax: 12, inc: 2.5 };
+  const sh = openSheet('Nouvel exercice', () => [
+    Field('Nom', h('input', { class: 'input', value: e.name, maxLength: 60, oninput: (ev) => { e.name = ev.target.value; } })),
+    h('div', { class: 'row2' },
+      Field('Muscle', h('select', { class: 'input', onchange: (ev) => { e.muscle = ev.target.value; } }, L.MUSCLES.map((m) => h('option', { value: m, selected: m === e.muscle }, m)))),
+      Field('Matériel', h('select', { class: 'input', onchange: (ev) => { e.equip = ev.target.value; } }, Object.entries(L.EQUIP).map(([k, v]) => h('option', { value: k, selected: k === e.equip }, v))))),
+    ProgFields(e),
+    Btn('Créer', () => {
+      const n = e.name.trim();
+      if (!n) return toast('Donne un nom à l’exercice');
+      const ex = { id: 'c-' + uid(), name: n.slice(0, 60), muscle: e.muscle, equip: e.equip, custom: true, ...cleanProg(e) };
+      db.customEx.push(ex); save(); closeSheet(sh);
+      onCreated ? onCreated(ex.id) : render();
+      toast('Exercice créé');
+    }, 'primary wide lime'),
+  ]);
+}
+const cleanProg = (e) => { const repMin = Math.min(50, Math.max(1, Math.round(e.repMin) || 8)); return { repMin, repMax: Math.max(repMin, Math.min(100, Math.round(e.repMax) || 12)), inc: Math.min(50, Math.max(0, e.inc ?? 2.5)) }; };
+function ProgFields(e) {
+  return [h('div', { class: 'row3' },
+    Field('Reps min', numInput(e.repMin, (ev) => { e.repMin = parseNum(ev.target.value); })),
+    Field('Reps max', numInput(e.repMax, (ev) => { e.repMax = parseNum(ev.target.value); })),
+    Field('Incrément kg', numInput(e.inc, (ev) => { e.inc = parseNum(ev.target.value); }))),
+  h('p', { class: 'hint' }, 'Double progression : tu ajoutes des reps jusqu’à « reps max » sur toutes les séries, puis la charge augmente de l’incrément.')];
+}
+function openExerciseDetail(exId) {
+  const p = me();
+  const ex = L.getEx(db, exId);
+  const H = L.exHistory(db, p.id, exId);
+  const e = { repMin: ex.repMin, repMax: ex.repMax, inc: ex.inc };
+  const sg = L.suggest(db, p.id, exId);
+  const sh = openSheet(ex.name, () => [
+    Suggestion(sg, H[0]),
+    H.length >= 2 ? h('div', { class: 'card tight' }, h('p', { class: 'label' }, ex.equip === 'pdc' ? 'Répétitions totales' : '1RM estimé (kg)'),
+      lineChart({ series: [{ points: H.map((x) => ({ date: x.date, v: ex.equip === 'pdc' ? x.reps : x.e1rm })), color: '#c8f031', area: true, dots: true }] })) : null,
+    H.length ? Section('Historique', null, h('div', { class: 'list compact' }, H.slice(0, 20).map((x) =>
+      h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(x.date)), h('span', {}, x.sets.map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}`).join(' · ')))))) : null,
+    Section('Réglages de progression', null, ProgFields(e),
+      Btn('Enregistrer', () => {
+        const pr = cleanProg(e);
+        if (ex.custom) Object.assign(db.customEx.find((c) => c.id === exId), pr); else db.exPrefs[exId] = pr;
+        save(); closeSheet(sh); render(); toast('Réglages enregistrés');
+      }, 'primary wide lime')),
+    ex.custom ? Btn('Supprimer cet exercice', async () => {
+      if (!(await confirmSheet('Supprimer cet exercice ? L’historique des séances est conservé.', 'Supprimer', true))) return;
+      db.customEx = db.customEx.filter((c) => c.id !== exId); save(); closeSheet(sh); render();
+    }, 'danger-ghost wide', 'trash') : null,
+  ], { full: true });
+}
+
+// =============================================================== Sprint
+function Sprint(p) {
+  const all = mine(db.sprints);
+  const today = todayISO();
+  const planned = all.filter((s) => s.status === 'planned').sort(byDate);
+  const done = all.filter((s) => s.status === 'done').sort(byDateDesc);
+  const pbs = L.sprintPBs(db, p.id);
+  const keys = Object.keys(pbs).sort((a, b) => pbs[a].dist - pbs[b].dist || (pbs[a].lance ? 1 : -1));
+  if (!ui.pbKey || !pbs[ui.pbKey]) ui.pbKey = keys[0] || null;
+  return [
+    PageHead('Sprint', 'Planifie tes séances, vise tes chronos.'),
+    Btn('Planifier une séance', () => openSprintEditor(), 'primary wide orange', 'plus'),
+    Section('À venir', null, planned.length ? h('div', { class: 'list' }, planned.map((s) => SprintRow(s, s.date < today))) :
+      Empty('calendar', 'Aucune séance prévue. Planifie la prochaine pour avoir tes objectifs de chrono.')),
+    Section('Records', null, keys.length ? [
+      h('div', { class: 'pb-grid' }, keys.map((k) => h('button', { class: 'pb' + (k === ui.pbKey ? ' on' : ''), type: 'button', onclick: () => { ui.pbKey = k; render(); } },
+        h('span', { class: 'pb-d' }, L.pbLabel(pbs[k])), h('strong', {}, fmt(pbs[k].t, 2), h('small', {}, ' s')), h('span', { class: 'pb-v' }, `${fmt((pbs[k].dist / pbs[k].t) * 3.6)} km/h`)))),
+      ui.pbKey ? h('div', { class: 'card tight' }, h('p', { class: 'label' }, `Meilleur chrono par séance — ${L.pbLabel(pbs[ui.pbKey])}`),
+        lineChart({ series: [{ points: pbSeries(p.id, ui.pbKey), color: '#ff6a3d', area: true, dots: true }], yFmt: (v) => fmt(v, 2), lowerIsBetter: true })) : null,
+    ] : Empty('trophy', 'Fais une séance « Test chrono » pour établir tes références : tous tes objectifs en découleront.')),
+    done.length ? Section('Historique', null, h('div', { class: 'list' }, done.map((s) => SprintRow(s)))) : null,
+  ];
+}
+function pbSeries(pid, key) {
+  return mine(db.sprints).filter((s) => s.status === 'done').map((s) => {
+    const t = s.blocks.filter((b) => L.pbKey(b) === key).flatMap((b) => b.times || []).filter(Boolean);
+    return t.length ? { date: s.date, v: Math.min(...t) } : null;
+  }).filter(Boolean);
+}
+function SprintRow(s, late) {
+  return Row({ ic: 'bolt', tone: s.status === 'done' ? 'orange' : 'orange-soft', title: s.title || L.SPRINT_TYPES[s.type].label,
+    sub: `${relDay(s.date)}${late ? ' (passée)' : ''} · ${L.blocksSummary(s)}`, right: `${L.sprintVolume(s)} m`, onclick: () => openSprintSession(s) });
+}
+function openSprintEditor(src) {
+  const p = me();
+  const s = src ? structuredClone(src) : { id: uid(), pid: p.id, date: todayISO(), type: 'vmax', title: '', status: 'planned', warmup: L.WARMUP, notes: '', rpe: null, blocks: L.templateBlocks('vmax') };
+  openSheet(src ? 'Modifier la séance' : 'Planifier une séance', (sh) => {
+    const pbs = L.sprintPBs(db, p.id, s.id);
+    return [
+      h('div', { class: 'row2' },
+        Field('Date', h('input', { class: 'input', type: 'date', value: s.date, onchange: (e) => { if (e.target.value) s.date = e.target.value; } })),
+        Field('Titre (optionnel)', h('input', { class: 'input', value: s.title, maxLength: 60, placeholder: L.SPRINT_TYPES[s.type].label, oninput: (e) => { s.title = e.target.value; } }))),
+      h('p', { class: 'label' }, 'Type de séance'),
+      Chips(Object.entries(L.SPRINT_TYPES).map(([k, t]) => [k, t.label]), s.type, (v) => { s.type = v; s.blocks = L.templateBlocks(v); sh.refresh(); }, 'wrap orange'),
+      h('p', { class: 'hint' }, L.SPRINT_TYPES[s.type].desc),
+      s.blocks.map((b, i) => BlockEditor(s, b, i, pbs, sh)),
+      Btn('Ajouter un bloc', () => { const l = s.blocks.at(-1); s.blocks.push({ dist: l?.dist || 60, reps: l?.reps || 3, int: l?.int || 90, start: l?.start || 'debout', rest: null, times: [] }); sh.refresh(); }, 'ghost wide dashed', 'plus'),
+      h('div', { class: 'vol' }, h('span', {}, 'Volume total'), h('strong', {}, `${L.sprintVolume(s)} m`)),
+      Field('Échauffement', h('textarea', { class: 'input', rows: 4, maxLength: 1500, value: s.warmup, oninput: (e) => { s.warmup = e.target.value; } })),
+      Field('Notes', h('textarea', { class: 'input', rows: 2, maxLength: 1500, value: s.notes, placeholder: 'Piste, météo, pointes…', oninput: (e) => { s.notes = e.target.value; } })),
+      Btn('Enregistrer', () => {
+        if (!s.blocks.length) return toast('Ajoute au moins un bloc');
+        s.blocks.forEach((b) => { b.times = (b.times || []).slice(0, b.reps); });
+        const i = db.sprints.findIndex((x) => x.id === s.id);
+        i >= 0 ? (db.sprints[i] = s) : db.sprints.push(s);
+        save(); closeAllSheets(); render(); toast(src ? 'Séance modifiée' : 'Séance planifiée');
+      }, 'primary wide orange', 'check'),
+    ];
+  }, { full: true });
+}
+function BlockEditor(s, b, i, pbs, sh) {
+  const ref = L.refTime(pbs, b);
+  const auto = L.restFor(b.dist, b.int);
+  const upd = (fn) => (e) => { fn(e.target.value); sh.refresh(); };
+  return h('div', { class: 'block' },
+    h('div', { class: 'block-head' }, h('span', { class: 'block-n' }, `Bloc ${i + 1}`),
+      s.blocks.length > 1 ? h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Supprimer le bloc', onclick: () => { s.blocks.splice(i, 1); sh.refresh(); } }, icon('trash', 17)) : null),
+    h('div', { class: 'block-grid' },
+      Field('Distance (m)', h('input', { class: 'input', inputMode: 'numeric', value: b.dist, onchange: upd((v) => { const n = Math.round(parseNum(v)); if (n >= 5 && n <= 2000) b.dist = n; }) })),
+      Field('Répétitions', h('div', { class: 'stepper' },
+        h('button', { type: 'button', 'aria-label': 'Moins', onclick: () => { b.reps = Math.max(1, b.reps - 1); sh.refresh(); } }, '−'),
+        h('span', {}, String(b.reps)),
+        h('button', { type: 'button', 'aria-label': 'Plus', onclick: () => { b.reps = Math.min(30, b.reps + 1); sh.refresh(); } }, '+'))),
+      Field('Intensité', h('select', { class: 'input', onchange: upd((v) => { b.int = Number(v); }) },
+        [70, 75, 80, 85, 90, 92, 95, 97, 100].map((v) => h('option', { value: String(v), selected: b.int === v }, v === 100 ? '100 % (max)' : `${v} %`)))),
+      Field('Départ', h('select', { class: 'input', onchange: upd((v) => { b.start = v; }) },
+        Object.entries(L.STARTS).map(([k, v]) => h('option', { value: k, selected: b.start === k }, v))))),
+    h('div', { class: 'block-info' },
+      h('div', { class: 'target' }, icon('flag', 16), ref
+        ? h('span', {}, 'Objectif : ', h('strong', {}, `${fmt(L.targetTime(ref, b.int), 2)} s`), h('small', {}, ref.est ? ` (estimé depuis ton record sur ${ref.from} m)` : ` (record ${fmt(ref.t, 2)} s)`))
+        : h('span', { class: 'muted' }, 'Pas encore de référence : fais un « Test chrono ».')),
+      h('label', { class: 'rest-field' }, icon('timer', 16), 'Récup', h('input', { class: 'input xs', inputMode: 'decimal', value: b.rest != null ? fmt(b.rest / 60, 2) : '', placeholder: fmt(auto / 60, 2),
+        onchange: upd((v) => { const n = parseNum(v); b.rest = n == null ? null : Math.round(Math.min(30, Math.max(0, n)) * 60); }) }), 'min',
+      b.rest == null ? h('small', { class: 'muted' }, '(conseillé)') : null)));
+}
+function openSprintSession(s) {
+  const p = me();
+  const sh = openSheet(s.title || L.SPRINT_TYPES[s.type].label, () => {
+    const pbs = L.sprintPBs(db, p.id, s.id);
+    return [
+      h('div', { class: 'sess-meta' }, h('span', { class: 'tag orange' }, L.SPRINT_TYPES[s.type].label), h('span', {}, fmtDateLong(s.date)),
+        h('span', { class: 'tag ' + (s.status === 'done' ? 'green' : '') }, s.status === 'done' ? 'Faite' : 'Prévue')),
+      s.warmup ? h('details', { class: 'card tight' }, h('summary', {}, 'Échauffement'), h('p', { class: 'pre' }, s.warmup)) : null,
+      s.blocks.map((b, bi) => {
+        const ref = L.refTime(pbs, b);
+        const tgt = ref ? L.targetTime(ref, b.int) : null;
+        b.times = b.times || [];
+        return h('div', { class: 'card tight block-log' },
+          h('div', { class: 'block-log-head' }, h('h3', {}, `${b.reps} × ${b.dist} m`),
+            h('span', { class: 'muted small' }, `${b.int} % · ${L.STARTS[b.start]} · récup ${fmtRest(L.blockRest(b))}`)),
+          tgt ? h('p', { class: 'target' }, icon('flag', 15), 'Objectif ', h('strong', {}, `${fmt(tgt, 2)} s`), h('small', { class: 'muted' }, ` · ${fmt((b.dist / tgt) * 3.6)} km/h`)) : null,
+          Array.from({ length: b.reps }, (_, r) => {
+            const delta = h('span', { class: 'delta' });
+            const spd = h('span', { class: 'spd muted' });
+            const paint = () => {
+              const t = b.times[r];
+              delta.textContent = t && tgt ? `${fmtSigned(t - tgt, 2)} s` : '';
+              delta.className = 'delta ' + (t && tgt ? (t <= tgt ? 'good' : t <= tgt * 1.03 ? 'ok' : 'bad') : '');
+              spd.textContent = t ? `${fmt((b.dist / t) * 3.6)} km/h` : '';
+            };
+            paint();
+            return h('div', { class: 'rep-row' }, h('span', { class: 'idx' }, String(r + 1)),
+              h('input', { class: 'num', inputMode: 'decimal', placeholder: tgt ? fmt(tgt, 2) : 's', value: b.times[r] != null ? fmt(b.times[r], 2) : '', 'aria-label': `Chrono rep ${r + 1}`,
+                oninput: (e) => { const n = parseNum(e.target.value); b.times[r] = n != null && n >= 0.5 && n <= 900 ? n : null; paint(); save(); } }),
+              h('span', { class: 'unit' }, 's'), delta, spd);
+          }),
+          Btn(`Lancer la récup (${fmtRest(L.blockRest(b))})`, () => startRest(L.blockRest(b)), 'small ghost', 'timer'));
+      }),
+      h('div', { class: 'row2' },
+        Field('Ressenti (1–10)', h('select', { class: 'input', onchange: (e) => { s.rpe = e.target.value ? Number(e.target.value) : null; save(); } },
+          h('option', { value: '' }, '–'), Array.from({ length: 10 }, (_, i) => h('option', { value: String(i + 1), selected: s.rpe === i + 1 }, String(i + 1))))),
+        h('div', { class: 'vol' }, h('span', {}, 'Volume'), h('strong', {}, `${L.sprintVolume(s)} m`))),
+      Field('Notes', h('textarea', { class: 'input', rows: 2, maxLength: 1500, value: s.notes, oninput: (e) => { s.notes = e.target.value; save(); } })),
+      s.status === 'planned' ? Btn('Valider la séance', () => {
+        if (!s.blocks.some((b) => (b.times || []).some(Boolean))) return toast('Saisis au moins un chrono');
+        const before = L.sprintPBs(db, p.id, s.id);
+        s.status = 'done';
+        if (s.date > todayISO()) s.date = todayISO();
+        const after = L.sprintPBs(db, p.id);
+        const news = Object.keys(after).filter((k) => !before[k] || after[k].t < before[k].t);
+        save(); closeSheet(sh); render();
+        toast(news.length ? `Nouveau record : ${news.map((k) => `${L.pbLabel(after[k])} en ${fmt(after[k].t, 2)} s`).join(', ')}` : 'Séance validée 💥', news.length ? 'pr' : '');
+      }, 'primary wide orange', 'check') : null,
+      h('div', { class: 'row3 mt' },
+        Btn('Modifier', () => { closeSheet(sh); openSprintEditor(s); }, 'ghost small', 'edit'),
+        Btn('Dupliquer', () => { closeSheet(sh); openSprintEditor({ ...structuredClone(s), id: uid(), status: 'planned', date: addDays(todayISO(), 1), rpe: null, blocks: s.blocks.map((b) => ({ ...b, times: [] })) }); }, 'ghost small', 'copy'),
+        Btn('Supprimer', async () => { if (await confirmSheet('Supprimer cette séance de sprint ?', 'Supprimer', true)) { db.sprints = db.sprints.filter((x) => x.id !== s.id); save(); closeSheet(sh); render(); } }, 'danger-ghost small', 'trash')),
+    ];
+  }, { full: true, onClose: () => render() });
+}
+
+// =============================================================== Corps
+function Corps(p) {
+  const ws = mine(db.weights).sort(byDate);
+  const last = ws.at(-1);
+  const ms = mine(db.measures).sort(byDate);
+  const waist = [...ms].reverse().find((m) => m.waist != null);
+  const a = L.age(p.birth);
+  const b = last && p.height ? L.bmi(last.kg, p.height) : null;
+  const cat = b ? L.bmiCat(b) : null;
+  const rng = p.height ? L.healthyRange(p.height) : null;
+  const bm = last && p.height && a ? L.bmr(p.sex, last.kg, p.height, a) : null;
+  const whtr = waist && p.height ? waist.waist / p.height : null;
+  const pos = b ? Math.min(100, Math.max(0, ((b - 15) / 20) * 100)) : 0;
+  return [
+    h('div', { class: 'profile-card', style: { '--c': p.color } },
+      h('div', { class: 'pc-avatar' }, p.name.charAt(0).toUpperCase()),
+      h('div', { class: 'pc-main' }, h('h1', {}, p.name), h('p', { class: 'muted' }, [a ? `${a} ans` : null, p.height ? `${p.height} cm` : null, last ? `${fmt(last.kg)} kg` : null].filter(Boolean).join(' · ') || 'Complète ton profil')),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Modifier le profil', onclick: () => openProfileForm(p) }, icon('edit'))),
+    h('div', { class: 'card bmi-card' },
+      h('div', { class: 'bmi-top' }, h('div', {}, h('p', { class: 'label' }, 'IMC'), h('p', { class: 'bmi-val' }, b ? fmt(b) : '–')),
+        cat ? h('span', { class: 'tag ' + cat.tone }, cat.label) : null),
+      h('div', { class: 'bmi-scale' }, h('span', { class: 'z blue', style: { width: '17.5%' } }), h('span', { class: 'z green', style: { width: '32.5%' } }),
+        h('span', { class: 'z yellow', style: { width: '25%' } }), h('span', { class: 'z red', style: { width: '25%' } }),
+        b ? h('span', { class: 'bmi-marker', style: { left: pos + '%' } }) : null),
+      h('div', { class: 'bmi-legend' }, ['15', '18,5', '25', '30', '35'].map((t) => h('span', {}, t))),
+      h('p', { class: 'hint' }, 'L’IMC ne distingue pas muscle et graisse : en muscu, suis surtout ton tour de taille et le ratio taille/hauteur.')),
+    h('div', { class: 'grid2' },
+      Stat({ label: 'Poids de forme', value: rng ? `${fmt(rng[0], 0)}–${fmt(rng[1], 0)}` : '–', unit: 'kg', sub: 'IMC 18,5 – 25', tone: 'blue' }),
+      Stat({ label: 'Taille / hauteur', value: whtr ? fmt(whtr, 2) : '–', sub: whtr ? (whtr < 0.5 ? 'Bon (< 0,5)' : 'À surveiller (≥ 0,5)') : 'Mesure ton tour de taille', tone: whtr && whtr >= 0.5 ? 'yellow' : 'blue' }),
+      Stat({ label: 'Métabolisme de base', value: bm ? fmt(bm, 0) : '–', unit: 'kcal', sub: 'Mifflin-St Jeor', tone: 'blue' }),
+      Stat({ label: 'Dépense estimée', value: bm ? fmt(bm * p.activity, 0) : '–', unit: 'kcal/j', sub: 'Selon ton activité', tone: 'blue' })),
+    Seg([['poids', 'Poids'], ['mens', 'Mensurations'], ['rappels', 'Rappels']], ui.corpsSub, (v) => { ui.corpsSub = v; render(); }),
+    ui.corpsSub === 'poids' ? WeightPanel(ws) : ui.corpsSub === 'mens' ? MeasurePanel(ms) : ReminderPanel(p),
+  ];
+}
+function WeightPanel(ws) {
+  const f = { date: todayISO(), kg: null };
+  const today = todayISO();
+  const inRange = ws.filter((w) => !ui.wRange || daysBetween(w.date, today) <= ui.wRange);
+  const pts = inRange.map((w) => ({ date: w.date, v: w.kg }));
+  const sl = L.slopePerWeek(pts);
+  return [
+    h('div', { class: 'card add-row' },
+      numInput('', (e) => { f.kg = parseNum(e.target.value); }, { placeholder: 'Poids (kg)', 'aria-label': 'Poids en kg' }),
+      h('input', { class: 'input', type: 'date', value: f.date, 'aria-label': 'Date', onchange: (e) => { f.date = e.target.value || today; } }),
+      h('button', { class: 'btn primary blue', type: 'button', onclick: () => { if (addWeight(f.date, f.kg)) render(); } }, icon('plus', 18), 'Ajouter')),
+    h('div', { class: 'card tight' },
+      h('div', { class: 'chart-head' }, h('p', { class: 'label' }, 'Évolution'),
+        Chips([[30, '30 j'], [90, '90 j'], [365, '1 an'], [0, 'Tout']], ui.wRange, (v) => { ui.wRange = v; render(); }, 'mini')),
+      lineChart({ series: [{ points: pts, color: '#4cc9f0', thin: true, dots: true }, { points: L.movingAvg(pts), color: '#4cc9f0', area: true }] }),
+      sl != null ? h('p', { class: 'hint' }, `Tendance : ${fmtSigned(sl, 2)} kg/semaine (moyenne lissée sur 7 jours en trait plein).`) : null),
+    ws.length ? Section('Pesées', null, h('div', { class: 'list compact' }, [...ws].reverse().slice(0, 30).map((w, i, arr) => {
+      const prev = arr[i + 1];
+      return h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(w.date)), h('strong', {}, `${fmt(w.kg)} kg`),
+        h('span', { class: 'delta ' + (prev ? (w.kg > prev.kg ? 'up' : 'down') : '') }, prev ? fmtSigned(w.kg - prev.kg) : ''),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Supprimer la pesée', onclick: () => { db.weights = db.weights.filter((x) => x.id !== w.id); save(); render(); } }, icon('trash', 16)));
+    }))) : null,
+  ];
+}
+function addWeight(date, kg) {
+  if (kg == null || kg < 20 || kg > 400) { toast('Poids invalide'); return false; }
+  const p = me();
+  const ex = db.weights.find((w) => w.pid === p.id && w.date === date);
+  if (ex) ex.kg = kg; else db.weights.push({ id: uid(), pid: p.id, date, kg });
+  save(); toast('Pesée enregistrée');
+  return true;
+}
+function openWeigh() {
+  const f = { kg: null, waist: null, date: todayISO() };
+  const last = mine(db.weights).sort(byDate).at(-1);
+  const sh = openSheet('Pesée du jour', () => [
+    h('div', { class: 'row2' },
+      Field('Poids (kg)', numInput('', (e) => { f.kg = parseNum(e.target.value); }, { placeholder: last ? fmt(last.kg) : '70' })),
+      Field('Tour de taille (cm)', numInput('', (e) => { f.waist = parseNum(e.target.value); }, { placeholder: 'optionnel' }))),
+    Field('Date', h('input', { class: 'input', type: 'date', value: f.date, onchange: (e) => { f.date = e.target.value || todayISO(); } })),
+    h('p', { class: 'hint' }, 'Astuce : pèse-toi le matin, à jeun, après être allé aux toilettes. Mesure le tour de taille au niveau du nombril, sans rentrer le ventre.'),
+    Btn('Enregistrer', () => {
+      if (f.kg == null && f.waist == null) return toast('Renseigne au moins une valeur');
+      if (f.kg != null && !addWeight(f.date, f.kg)) return;
+      if (f.waist != null) { if (f.waist < 40 || f.waist > 250) return toast('Tour de taille invalide'); addMeasure(f.date, { waist: f.waist }); }
+      closeSheet(sh); render();
+    }, 'primary wide blue', 'check'),
+  ]);
+}
+function addMeasure(date, vals) {
+  const p = me();
+  let m = db.measures.find((x) => x.pid === p.id && x.date === date);
+  if (!m) { m = { id: uid(), pid: p.id, date }; L.MEASURES.forEach(([k]) => { m[k] = null; }); db.measures.push(m); }
+  for (const [k] of L.MEASURES) if (vals[k] != null) m[k] = vals[k];
+  save();
+}
+function MeasurePanel(ms) {
+  const k = ui.mKey;
+  const lab = L.MEASURES.find((x) => x[0] === k)[1];
+  const v = ms.filter((m) => m[k] != null);
+  const lastAny = ms.at(-1);
+  return [
+    Btn('Ajouter des mensurations', openMeasureForm, 'primary wide blue', 'ruler'),
+    Chips(L.MEASURES, k, (x) => { ui.mKey = x; render(); }, 'scroll'),
+    h('div', { class: 'card tight' }, h('p', { class: 'label' }, `${lab} (cm)`),
+      lineChart({ series: [{ points: v.map((m) => ({ date: m.date, v: m[k] })), color: '#4cc9f0', area: true, dots: true }] })),
+    lastAny ? h('div', { class: 'measure-grid' }, L.MEASURES.map(([key, l]) => {
+      const vals = ms.filter((m) => m[key] != null);
+      if (!vals.length) return null;
+      const cur = vals.at(-1)[key], first = vals[0][key];
+      return h('button', { class: 'measure' + (key === k ? ' on' : ''), type: 'button', onclick: () => { ui.mKey = key; render(); } },
+        h('span', { class: 'muted small' }, l), h('strong', {}, fmt(cur), h('small', {}, ' cm')),
+        vals.length > 1 ? h('span', { class: 'small delta ' + (cur > first ? 'up' : cur < first ? 'down' : '') }, `${fmtSigned(cur - first)} depuis le ${fmtDate(vals[0].date)}`) : null);
+    })) : Empty('ruler', 'Aucune mensuration. Mesure-toi le matin, toujours au même endroit.'),
+    ms.length ? Section('Relevés', null, h('div', { class: 'list compact' }, [...ms].reverse().slice(0, 20).map((m) =>
+      h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(m.date)),
+        h('span', { class: 'small' }, L.MEASURES.filter(([kk]) => m[kk] != null).map(([kk, ll]) => `${ll.split(' ').at(-1)} ${fmt(m[kk])}`).join(' · ')),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Supprimer', onclick: async () => { if (await confirmSheet('Supprimer ce relevé ?', 'Supprimer', true)) { db.measures = db.measures.filter((x) => x.id !== m.id); save(); render(); } } }, icon('trash', 16)))))) : null,
+  ];
+}
+function openMeasureForm() {
+  const f = { date: todayISO() };
+  const sh = openSheet('Mensurations', () => [
+    Field('Date', h('input', { class: 'input', type: 'date', value: f.date, onchange: (e) => { f.date = e.target.value || todayISO(); } })),
+    h('div', { class: 'row2 wrap' }, L.MEASURES.map(([k, l]) => Field(`${l} (cm)`, numInput('', (e) => { f[k] = parseNum(e.target.value); }, { placeholder: '–' })))),
+    h('p', { class: 'hint' }, 'Mètre ruban souple, muscle relâché (bras : contracté si tu préfères, mais toujours pareil).'),
+    Btn('Enregistrer', () => {
+      const vals = {};
+      for (const [k] of L.MEASURES) if (f[k] != null) { if (f[k] < 5 || f[k] > 300) return toast('Valeur invalide'); vals[k] = f[k]; }
+      if (!Object.keys(vals).length) return toast('Renseigne au moins une mesure');
+      addMeasure(f.date, vals); closeSheet(sh); render(); toast('Mensurations enregistrées');
+    }, 'primary wide blue', 'check'),
+  ], { full: true });
+}
+function ReminderPanel(p) {
+  const r = p.remind;
+  const nextDay = (() => { for (let i = 0; i < 8; i++) { const d = addDays(todayISO(), i); if (r.days.includes(new Date(d + 'T12:00').getDay())) return d; } return null; })();
+  return [
+    h('div', { class: 'card' },
+      h('div', { class: 'toggle-row' }, h('div', {}, h('h3', {}, 'Rappel pesée + tour de taille'), h('p', { class: 'muted small' }, r.on && nextDay ? `Prochain : ${relDay(nextDay)} à ${r.time}` : 'Désactivé')),
+        h('button', { class: 'switch' + (r.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': 'Activer les rappels', onclick: () => { r.on = !r.on; save(); render(); } }, h('span', {}))),
+      h('p', { class: 'label mt' }, 'Jours'),
+      h('div', { class: 'days' }, DAY_ORDER.map((d) => h('button', { class: 'day' + (r.days.includes(d) ? ' on' : ''), type: 'button', 'aria-pressed': String(r.days.includes(d)),
+        onclick: () => { r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d]; save(); render(); } }, DAYS[d]))),
+      Field('Heure', h('input', { class: 'input', type: 'time', value: r.time, onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { r.time = e.target.value; save(); render(); } } }))),
+    h('div', { class: 'card' },
+      h('h3', {}, icon('calendar', 18), ' Recevoir les notifications'),
+      h('p', { class: 'muted small' }, 'Une appli web hébergée gratuitement ne peut pas envoyer de notification quand elle est fermée (il faudrait un serveur). La solution fiable et gratuite : ajouter le rappel récurrent à l’agenda de ton téléphone, qui te notifiera à l’heure choisie. Dans l’appli, une bannière te le rappelle aussi les jours de pesée.'),
+      Btn('Ajouter à mon agenda (.ics)', () => exportICS(p), 'primary wide blue', 'download'),
+      h('p', { class: 'hint' }, 'iPhone : ouvre le fichier puis « Ajouter tout ». Android : ouvre-le avec Google Agenda.')),
+  ];
+}
+function exportICS(p) {
+  const r = p.remind;
+  if (!r.days.length) return toast('Choisis au moins un jour');
+  const by = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  const start = (() => { for (let i = 0; i < 8; i++) { const d = addDays(todayISO(), i); if (r.days.includes(new Date(d + 'T12:00').getDay())) return d; } return todayISO(); })();
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const dt = start.replace(/-/g, '') + 'T' + r.time.replace(':', '') + '00';
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Fonte et Foulee//FR', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT',
+    `UID:${uid()}@fonte-foulee`, `DTSTAMP:${stamp}`, `DTSTART:${dt}`, 'DURATION:PT10M',
+    `RRULE:FREQ=WEEKLY;BYDAY=${r.days.map((d) => by[d]).join(',')}`,
+    'SUMMARY:Pesée + tour de taille', 'DESCRIPTION:Le matin à jeun. Ouvre Fonte & Foulée pour noter ton poids et ton tour de taille.',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Pesée + tour de taille', 'TRIGGER:PT0M', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  download('rappel-pesee.ics', ics, 'text/calendar');
+}
+
+// =============================================================== Coach IA
+function Coach(p) {
+  const hasKey = !!db.settings.aiKey;
+  const log = db.coachLog.filter((c) => c.pid === p.id);
+  const q = h('textarea', { class: 'input', rows: 3, maxLength: 1000, placeholder: 'Ta question au coach…', value: ui.coachQ, oninput: (e) => { ui.coachQ = e.target.value; } });
+  return [
+    PageHead('Coach IA', 'Un LLM analyse tes données et te conseille.'),
+    h('div', { class: 'card violet-card' },
+      h('p', { class: 'label' }, 'Questions rapides'),
+      h('div', { class: 'chips wrap' }, C.QUESTIONS.map((x) => h('button', { class: 'chip-btn', type: 'button', onclick: () => { ui.coachQ = x; q.value = x; } }, x))),
+      q,
+      h('div', { class: 'row2' },
+        Btn(ui.coachBusy ? 'Analyse en cours…' : 'Analyser', runCoach, 'primary violet', 'sparkles', { disabled: ui.coachBusy }),
+        Btn('Copier le prompt', copyPrompt, 'ghost', 'copy')),
+      !hasKey ? h('p', { class: 'hint' }, 'Gratuit : « Copier le prompt », puis colle-le dans Claude ou ChatGPT. Ou ajoute ta clé API plus bas pour analyser directement ici.') : null),
+    ui.coachAnswer ? h('div', { class: 'card answer' }, h('p', { class: 'label' }, icon('sparkles', 14), ' ', ui.coachAnswer.q), C.renderMarkdown(ui.coachAnswer.a)) : null,
+    log.length > (ui.coachAnswer ? 1 : 0) ? Section('Analyses précédentes', null, h('div', { class: 'list' }, log.slice(ui.coachAnswer ? 1 : 0, 8).map((c) =>
+      Row({ ic: 'sparkles', tone: 'violet', title: c.q, sub: fmtDate(c.date), onclick: () => openSheet(fmtDate(c.date), () => [h('p', { class: 'label' }, c.q), C.renderMarkdown(c.a)], { full: true }) })))) : null,
+    h('details', { class: 'card tight' }, h('summary', {}, 'Ce que le coach reçoit (sans ton prénom)'), h('pre', { class: 'ctx' }, C.buildContext(db, p.id))),
+    KeyCard(),
+  ];
+}
+async function runCoach() {
+  const q = ui.coachQ.trim();
+  if (!q) return toast('Pose une question ou choisis une question rapide');
+  if (!db.settings.aiKey) { toast('Ajoute ta clé API, ou utilise « Copier le prompt »'); document.querySelector('.key-card')?.scrollIntoView({ behavior: 'smooth' }); return; }
+  ui.coachBusy = true; render();
+  const p = me();
+  try {
+    const a = await C.ask({ key: db.settings.aiKey, model: db.settings.aiModel, ctx: C.buildContext(db, p.id), q, signal: AbortSignal.timeout?.(90000) });
+    ui.coachAnswer = { q, a };
+    db.coachLog.unshift({ pid: p.id, date: todayISO(), q, a: a.slice(0, 30000) });
+    db.coachLog = db.coachLog.slice(0, 30);
+    save();
+  } catch (e) {
+    toast(e.name === 'TimeoutError' ? 'Délai dépassé, réessaie.' : e.message || 'Erreur réseau');
+  } finally {
+    ui.coachBusy = false;
+    if (ui.tab === 'coach') render();
+  }
+}
+async function copyPrompt() {
+  const text = C.buildPrompt(C.buildContext(db, me().id), ui.coachQ.trim() || C.QUESTIONS[0]);
+  try { await navigator.clipboard.writeText(text); toast('Prompt copié : colle-le dans Claude ou ChatGPT'); } catch {
+    openSheet('Copie le texte', () => [h('textarea', { class: 'input', rows: 14, readOnly: true, value: text, onfocus: (e) => e.target.select() })], { full: true });
+  }
+}
+function KeyCard() {
+  const f = { key: '', model: db.settings.aiModel };
+  const has = !!db.settings.aiKey;
+  return h('div', { class: 'card key-card' },
+    h('h3', {}, icon('lock', 18), ' Connexion à Claude (optionnel)'),
+    has ? h('p', { class: 'muted small' }, `Clé enregistrée : ••••${db.settings.aiKey.slice(-4)}${S.isEncrypted() ? ' (chiffrée par ton code)' : ''}`) :
+      h('p', { class: 'muted small' }, 'Crée une clé sur console.anthropic.com (paiement à l’usage, quelques centimes par analyse). Fixe une limite de dépense mensuelle dans la console.'),
+    !has ? Field('Clé API', h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…', oninput: (e) => { f.key = e.target.value.trim(); } })) : null,
+    Field('Modèle', h('select', { class: 'input', onchange: (e) => { f.model = e.target.value; db.settings.aiModel = f.model; save(); } },
+      [['claude-sonnet-5-5', 'Claude Sonnet 5.5 (recommandé)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (moins cher)'], ['claude-opus-5-5', 'Claude Opus 5.5 (le plus poussé)']]
+        .map(([v, l]) => h('option', { value: v, selected: v === f.model }, l)))),
+    has ? Btn('Supprimer la clé', () => { db.settings.aiKey = ''; save(); render(); toast('Clé supprimée'); }, 'danger-ghost wide', 'trash')
+      : Btn('Enregistrer la clé', () => {
+        if (!/^sk-ant-[\x21-\x7e]{10,290}$/.test(f.key)) return toast('Format de clé invalide (sk-ant-…)');
+        db.settings.aiKey = f.key; save(); render(); toast('Clé enregistrée sur ce téléphone');
+      }, 'primary wide violet', 'check'),
+    h('p', { class: 'hint' }, 'La clé reste sur ce téléphone et n’est envoyée qu’à api.anthropic.com. Active le verrouillage par code (réglages) pour qu’elle soit chiffrée. Chacun utilise sa propre clé : ne la partage pas.'));
+}
+
+// =============================================================== Profil & réglages
+function ProfileFields(f, withWeight) {
+  return [
+    Field('Prénom', h('input', { class: 'input', value: f.name, maxLength: 30, autocomplete: 'given-name', oninput: (e) => { f.name = e.target.value; } })),
+    h('p', { class: 'label' }, 'Sexe (pour le métabolisme)'),
+    Seg([['M', 'Homme'], ['F', 'Femme']], f.sex, (v) => { f.sex = v; f._r?.(); }),
+    h('div', { class: 'row2' },
+      Field('Date de naissance', h('input', { class: 'input', type: 'date', value: f.birth || '', onchange: (e) => { f.birth = e.target.value || null; } })),
+      Field('Taille (cm)', numInput(f.height, (e) => { f.height = parseNum(e.target.value); }, { placeholder: '178' }))),
+    withWeight ? Field('Poids actuel (kg)', numInput('', (e) => { f.kg = parseNum(e.target.value); }, { placeholder: '72,5' })) : null,
+    Field('Niveau d’activité', h('select', { class: 'input', onchange: (e) => { f.activity = Number(e.target.value); } }, L.ACTIVITY.map(([v, l]) => h('option', { value: String(v), selected: v === f.activity }, l)))),
+    h('p', { class: 'label' }, 'Couleur'),
+    h('div', { class: 'colors' }, L.COLORS.map((c) => h('button', { class: 'color' + (f.color === c ? ' on' : ''), type: 'button', style: { '--c': c }, 'aria-label': 'Couleur ' + c, onclick: () => { f.color = c; f._r?.(); } }))),
+  ];
+}
+function validProfile(f) {
+  if (!f.name.trim()) { toast('Indique ton prénom'); return false; }
+  if (f.height != null && (f.height < 100 || f.height > 250)) { toast('Taille entre 100 et 250 cm'); return false; }
+  if (f.kg != null && (f.kg < 20 || f.kg > 400)) { toast('Poids invalide'); return false; }
+  return true;
+}
+function newProfileDraft() { return { name: '', sex: 'M', birth: null, height: null, kg: null, activity: 1.55, color: L.COLORS[db.profiles.length % L.COLORS.length] }; }
+function createProfile(f) {
+  const p = { id: uid(), name: f.name.trim().slice(0, 30), sex: f.sex, birth: f.birth, height: f.height, activity: f.activity, color: f.color, remind: { on: true, days: [1, 3, 5], time: '08:00' } };
+  db.profiles.push(p); db.active = p.id;
+  if (f.kg != null) db.weights.push({ id: uid(), pid: p.id, date: todayISO(), kg: f.kg });
+  save();
+}
+function openProfileForm(p) {
+  const f = p ? { ...p } : newProfileDraft();
+  const sh = openSheet(p ? 'Modifier le profil' : 'Nouveau profil', () => {
+    f._r = () => sh.refresh();
+    return [ProfileFields(f, !p), Btn(p ? 'Enregistrer' : 'Créer le profil', () => {
+      if (!validProfile(f)) return;
+      if (p) { Object.assign(p, { name: f.name.trim().slice(0, 30), sex: f.sex, birth: f.birth, height: f.height, activity: f.activity, color: f.color }); save(); }
+      else createProfile(f);
+      closeAllSheets(); render();
+    }, 'primary wide lime', 'check')];
+  }, { full: true });
+}
+function renderOnboarding() {
+  const f = newProfileDraft();
+  const draw = () => root.replaceChildren(h('div', { class: 'onboard' },
+    h('div', { class: 'ob-hero' }, Logo(72), h('h1', {}, APP_NAME), h('p', { class: 'muted' }, 'Muscu & sprint · surcharge progressive · coach IA')),
+    h('div', { class: 'card' }, (f._r = draw, ProfileFields(f, true)),
+      Btn('C’est parti', () => { if (!validProfile(f)) return; createProfile(f); render(); }, 'primary wide lime', 'right')),
+    h('p', { class: 'hint center' }, icon('shield', 14), ' Tes données restent sur ce téléphone. Aucun compte, aucun serveur.'),
+    Btn('Restaurer une sauvegarde', importData, 'ghost wide', 'upload')));
+  draw();
+}
+function openSettings() {
+  const sh = openSheet('Réglages', () => [
+    Section('Profils', Btn('Ajouter', () => openProfileForm(null), 'ghost small', 'plus'), h('div', { class: 'list' }, db.profiles.map((p) =>
+      h('div', { class: 'profile-row' + (p.id === db.active ? ' on' : '') },
+        h('button', { class: 'pr-main', type: 'button', onclick: () => { db.active = p.id; save(); closeSheet(sh); render(); toast(`Profil : ${p.name}`); } },
+          h('span', { class: 'avatar sm', style: { '--c': p.color } }, p.name.charAt(0).toUpperCase()), h('span', {}, p.name), p.id === db.active ? h('span', { class: 'tag green' }, 'Actif') : null),
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Modifier', onclick: () => openProfileForm(p) }, icon('edit', 17)),
+        db.profiles.length > 1 ? h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Supprimer le profil', onclick: () => deleteProfile(p, sh) }, icon('trash', 17)) : null)))),
+    Section('Séance', null,
+      Field('Repos par défaut entre les séries', Chips([[60, '1 min'], [90, '1 min 30'], [120, '2 min'], [180, '3 min'], [240, '4 min']], db.settings.rest, (v) => { db.settings.rest = v; save(); sh.refresh(); }, 'wrap')),
+      'Notification' in window ? Btn(Notification.permission === 'granted' ? 'Notifications activées ✓' : 'Activer les notifications (fin de repos)', async () => {
+        try { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Notifications activées' : 'Notifications refusées'); } catch { toast('Non supporté ici'); }
+        sh.refresh();
+      }, 'ghost wide', 'bell', { disabled: Notification.permission === 'granted' }) : null),
+    Section('Sécurité', null,
+      h('div', { class: 'toggle-row card tight' }, h('div', {}, h('h3', {}, 'Verrouillage par code'), h('p', { class: 'muted small' }, S.isEncrypted() ? 'Actif : données chiffrées (AES-256)' : 'Chiffre toutes tes données sur le téléphone')),
+        h('button', { class: 'switch' + (S.isEncrypted() ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(S.isEncrypted()), 'aria-label': 'Verrouillage par code', onclick: () => toggleLock(sh) }, h('span', {}))),
+      h('div', { class: 'sec-list' }, [
+        'Aucun serveur ni base de données : rien à pirater à distance, tes données ne quittent pas ton téléphone.',
+        'Politique de sécurité stricte (CSP) : aucun script externe, aucune connexion sauf vers l’API Claude si tu l’utilises.',
+        'Aucune donnée n’est interprétée comme du code (protection XSS) et les imports sont validés champ par champ.',
+      ].map((t) => h('p', {}, icon('shield', 15), t)))),
+    Section('Données', null, h('div', { class: 'row2' }, Btn('Exporter', exportData, 'ghost', 'download'), Btn('Importer', importData, 'ghost', 'upload')),
+      h('p', { class: 'hint' }, 'Sauvegarde régulièrement : si tu effaces les données de ton navigateur, elles sont perdues. La clé API n’est jamais exportée.'),
+      Btn('Tout effacer', async () => { if (await confirmSheet('Effacer TOUTES les données de ce téléphone ? Action irréversible.', 'Tout effacer', true)) { db = S.wipe(); closeAllSheets(); render(); } }, 'danger-ghost wide', 'trash')),
+    h('p', { class: 'hint center' }, `${APP_NAME} · v${VERSION}`),
+  ], { full: true });
+}
+async function deleteProfile(p, sh) {
+  if (!(await confirmSheet(`Supprimer le profil de ${p.name} et toutes ses données ?`, 'Supprimer', true))) return;
+  const keep = (x) => x.pid !== p.id;
+  db.profiles = db.profiles.filter((x) => x.id !== p.id);
+  ['weights', 'measures', 'workouts', 'sprints', 'coachLog'].forEach((k) => { db[k] = db[k].filter(keep); });
+  if (db.activeWorkout?.pid === p.id) db.activeWorkout = null;
+  db.active = db.profiles[0]?.id || null;
+  save(); sh.refresh(); render();
+}
+function toggleLock(sh) {
+  if (S.isEncrypted()) {
+    confirmSheet('Désactiver le verrouillage ? Tes données seront stockées en clair sur ce téléphone.', 'Désactiver', true).then(async (ok) => {
+      if (ok) { await S.disableLock(); toast('Verrouillage désactivé'); sh.refresh(); }
+    });
+    return;
+  }
+  const f = { a: '', b: '' };
+  const s2 = openSheet('Créer un code', () => [
+    h('p', { class: 'muted' }, 'Ce code chiffre tes données (AES-256, clé dérivée PBKDF2). Il sera demandé à chaque ouverture.'),
+    h('p', { class: 'warn' }, icon('info', 16), ' Si tu l’oublies, tes données sont irrécupérables. Exporte une sauvegarde avant.'),
+    Field('Code (6 caractères minimum)', h('input', { class: 'input', type: 'password', autocomplete: 'new-password', oninput: (e) => { f.a = e.target.value; } })),
+    Field('Confirmer', h('input', { class: 'input', type: 'password', autocomplete: 'new-password', oninput: (e) => { f.b = e.target.value; } })),
+    Btn('Activer', async (e) => {
+      if (f.a.length < 6) return toast('6 caractères minimum');
+      if (f.a !== f.b) return toast('Les codes ne correspondent pas');
+      e.currentTarget.disabled = true;
+      try { await S.enableLock(f.a); closeSheet(s2); sh.refresh(); toast('Données chiffrées 🔒'); } catch { toast('Chiffrement impossible sur ce navigateur'); }
+    }, 'primary wide lime', 'lock'),
+  ]);
+}
+function exportData() {
+  const copy = JSON.parse(JSON.stringify(db));
+  copy.settings.aiKey = '';
+  download(`fonte-foulee-sauvegarde-${todayISO()}.json`, JSON.stringify(copy, null, 1), 'application/json');
+  toast('Sauvegarde exportée');
+}
+function importData() {
+  const input = h('input', { type: 'file', accept: 'application/json,.json' });
+  input.addEventListener('change', async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) return toast('Fichier trop volumineux');
+    let data;
+    try { data = S.sanitize(JSON.parse(await file.text())); } catch { return toast('Fichier invalide'); }
+    if (!data.profiles.length) return toast('Aucun profil dans ce fichier');
+    if (db && db.profiles.length && !(await confirmSheet(`Remplacer les données actuelles par cette sauvegarde (${data.profiles.map((p) => p.name).join(', ')}) ?`, 'Remplacer', true))) return;
+    data.settings.aiKey = db?.settings.aiKey || '';
+    db = data;
+    await S.replace(db);
+    closeAllSheets(); render(); toast('Sauvegarde restaurée');
+  });
+  input.click();
+}
+
+// =============================================================== Verrou & démarrage
+function renderLock() {
+  let fails = 0, busy = false;
+  const input = h('input', { class: 'input pin', type: 'password', autocomplete: 'current-password', placeholder: 'Code', enterKeyHint: 'go',
+    onkeydown: (e) => { if (e.key === 'Enter') go2(); } });
+  const err = h('p', { class: 'err' });
+  const btn = Btn('Déverrouiller', () => go2(), 'primary wide lime', 'lock');
+  async function go2() {
+    if (busy || !input.value) return;
+    busy = true; btn.disabled = true; err.textContent = 'Déchiffrement…';
+    try { db = await S.unlock(input.value); start(); } catch {
+      fails++; err.textContent = 'Code incorrect';
+      await sleep(Math.min(30000, 400 * 2 ** fails));
+    }
+    busy = false; btn.disabled = false;
+  }
+  root.replaceChildren(h('div', { class: 'lock-screen' }, Logo(72), h('h1', {}, APP_NAME), h('p', { class: 'muted' }, 'Données chiffrées sur cet appareil'), input, btn, err,
+    h('button', { class: 'link', type: 'button', onclick: async () => {
+      if (await confirmSheet('Code oublié : la seule option est de tout effacer. Continuer ?', 'Tout effacer', true)) { db = S.wipe(); start(); }
+    } }, 'Code oublié ?')));
+  setTimeout(() => input.focus(), 100);
+}
+function start() {
+  ui.tab = location.hash.slice(1) || 'home';
+  if (!TABS.some((t) => t[0] === ui.tab)) ui.tab = 'home';
+  render();
+}
+window.addEventListener('ff:saveerror', () => toast('Échec de la sauvegarde (stockage plein ou bloqué)'));
+
+function boot() {
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* aperçu hors GitHub Pages */ });
+  }
+  if (!S.storageOK()) {
+    root.replaceChildren(h('div', { class: 'lock-screen' }, Logo(64), h('h1', {}, APP_NAME),
+      h('p', { class: 'muted' }, 'Le stockage local est bloqué (navigation privée ?). Ouvre l’appli dans un onglet normal pour enregistrer tes données.')));
+    return;
+  }
+  if (S.hasLock()) return renderLock();
+  db = S.loadPlain();
+  start();
+}
+boot();

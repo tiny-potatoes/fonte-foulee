@@ -1,0 +1,231 @@
+// Logique métier : calculs corporels, surcharge progressive, sprint.
+import { isoToDate, todayISO, daysBetween, fmt } from './util.js';
+
+export const MUSCLES = ['Pectoraux', 'Dos', 'Épaules', 'Jambes', 'Bras', 'Abdos', 'Autre'];
+export const EQUIP = { barre: 'Barre', haltere: 'Haltères', machine: 'Machine', poulie: 'Poulie', pdc: 'Poids du corps' };
+export const COLORS = ['#c8f031', '#ff6a3d', '#4cc9f0', '#a78bfa', '#ffd166', '#3ddc97'];
+export const MEASURES = [
+  ['waist', 'Tour de taille'], ['chest', 'Poitrine'], ['shoulders', 'Épaules'], ['arm', 'Bras'],
+  ['thigh', 'Cuisse'], ['calf', 'Mollet'], ['hips', 'Hanches'], ['neck', 'Cou'],
+];
+export const ACTIVITY = [[1.375, 'Légère (1–2 séances/sem.)'], [1.55, 'Modérée (3–4 séances/sem.)'], [1.725, 'Intense (5+ séances/sem.)']];
+
+// repMin–repMax : fourchette de la double progression. inc : incrément de charge (kg).
+const P = (id, name, muscle, equip, repMin, repMax, inc) => ({ id: 'p-' + id, name, muscle, equip, repMin, repMax, inc });
+export const PRESETS = [
+  P('bench', 'Développé couché', 'Pectoraux', 'barre', 6, 10, 2.5),
+  P('incline-db', 'Développé incliné haltères', 'Pectoraux', 'haltere', 8, 12, 2),
+  P('chest-press', 'Presse pectoraux', 'Pectoraux', 'machine', 8, 12, 5),
+  P('pecdeck', 'Pec deck / Butterfly', 'Pectoraux', 'machine', 10, 15, 5),
+  P('dips', 'Dips', 'Pectoraux', 'pdc', 6, 12, 2.5),
+  P('pullup', 'Tractions', 'Dos', 'pdc', 5, 10, 2.5),
+  P('latpull', 'Tirage vertical', 'Dos', 'machine', 8, 12, 5),
+  P('row', 'Rowing barre', 'Dos', 'barre', 6, 10, 2.5),
+  P('seatedrow', 'Tirage horizontal', 'Dos', 'poulie', 8, 12, 5),
+  P('deadlift', 'Soulevé de terre', 'Dos', 'barre', 3, 6, 5),
+  P('ohp', 'Développé militaire', 'Épaules', 'barre', 6, 10, 2.5),
+  P('db-press', 'Développé épaules haltères', 'Épaules', 'haltere', 8, 12, 2),
+  P('lateral', 'Élévations latérales', 'Épaules', 'haltere', 12, 20, 1),
+  P('facepull', 'Face pull', 'Épaules', 'poulie', 12, 20, 2.5),
+  P('squat', 'Squat', 'Jambes', 'barre', 5, 8, 2.5),
+  P('legpress', 'Presse à cuisses', 'Jambes', 'machine', 8, 12, 10),
+  P('rdl', 'Soulevé de terre roumain', 'Jambes', 'barre', 6, 10, 5),
+  P('hipthrust', 'Hip thrust', 'Jambes', 'barre', 8, 12, 5),
+  P('bulgarian', 'Fentes bulgares', 'Jambes', 'haltere', 8, 12, 2),
+  P('legext', 'Leg extension', 'Jambes', 'machine', 10, 15, 5),
+  P('legcurl', 'Leg curl', 'Jambes', 'machine', 10, 15, 5),
+  P('calf', 'Mollets debout', 'Jambes', 'machine', 10, 15, 5),
+  P('powerclean', 'Power clean', 'Jambes', 'barre', 2, 5, 2.5),
+  P('curl', 'Curl barre', 'Bras', 'barre', 8, 12, 2.5),
+  P('curl-db', 'Curl haltères', 'Bras', 'haltere', 8, 12, 1),
+  P('hammer', 'Curl marteau', 'Bras', 'haltere', 8, 12, 1),
+  P('pushdown', 'Extension triceps poulie', 'Bras', 'poulie', 10, 15, 2.5),
+  P('skull', 'Barre au front', 'Bras', 'barre', 8, 12, 2.5),
+  P('cablecrunch', 'Crunch à la poulie', 'Abdos', 'poulie', 10, 15, 5),
+  P('legraise', 'Relevés de jambes', 'Abdos', 'pdc', 10, 20, 2.5),
+];
+
+export const roundKg = (x) => Math.round(x * 4) / 4; // 0,25 kg près
+export const roundTo = (x, step) => (step > 0 ? roundKg(Math.round(x / step) * step) : roundKg(x));
+export const e1rm = (kg, reps) => (!kg || !reps ? 0 : reps === 1 ? kg : kg * (1 + reps / 30)); // Epley
+
+export function allExercises(db) {
+  return [...PRESETS.map((e) => ({ ...e, ...(db.exPrefs[e.id] || {}) })), ...db.customEx];
+}
+export function getEx(db, id) {
+  return allExercises(db).find((e) => e.id === id) ||
+    { id, name: 'Exercice supprimé', muscle: 'Autre', equip: 'machine', repMin: 8, repMax: 12, inc: 2.5 };
+}
+
+// Historique d'un exercice, du plus récent au plus ancien (séances terminées uniquement).
+export function exHistory(db, pid, exId) {
+  const out = [];
+  const ws = db.workouts.filter((w) => w.pid === pid).sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
+  for (const w of ws) {
+    for (const it of w.items) {
+      if (it.exId !== exId) continue;
+      const sets = it.sets.filter((s) => s.done && s.reps > 0);
+      if (!sets.length) continue;
+      const top = Math.max(...sets.map((s) => s.kg || 0));
+      out.push({
+        date: w.date, wid: w.id, sets, top,
+        e1rm: Math.max(...sets.map((s) => e1rm(s.kg || 0, s.reps))),
+        reps: sets.reduce((a, s) => a + s.reps, 0),
+        vol: sets.reduce((a, s) => a + (s.kg || 0) * s.reps, 0),
+      });
+    }
+  }
+  return out;
+}
+
+/*
+ * SURCHARGE PROGRESSIVE — double progression
+ * 1. On garde la charge et on ajoute des répétitions jusqu'au haut de la fourchette (repMax) sur TOUTES les séries.
+ * 2. Palier validé (et pas à l'échec, RPE < 10) => +incrément de charge, retour à repMin.
+ * 3. Même charge sur 3 séances sans gagner de reps => stagnation => décharge −10 %.
+ */
+export function suggest(db, pid, exId) {
+  const ex = getEx(db, exId);
+  const H = exHistory(db, pid, exId);
+  const inc = ex.inc > 0 ? ex.inc : 2.5;
+  const kgTxt = (k) => (ex.equip === 'pdc' ? (k ? `+${fmt(k, 2)} kg` : 'PDC') : `${fmt(k, 2)} kg`);
+  if (!H.length) {
+    return { kind: 'new', title: 'Première fois', target: `3 × ${ex.repMin}–${ex.repMax}`, plan: null,
+      why: `Choisis une charge qui te permet ${ex.repMin} à ${ex.repMax} reps propres en gardant 1–2 reps en réserve. Ce sera ta référence.` };
+  }
+  const last = H[0];
+  const top = last.top;
+  const atTop = last.sets.filter((s) => (s.kg || 0) === top);
+  const n = last.sets.length;
+  const rpes = atTop.map((s) => s.rpe).filter(Boolean);
+  const maxRpe = rpes.length ? Math.max(...rpes) : null;
+  const allMax = atTop.every((s) => s.reps >= ex.repMax);
+  const repsAtTop = (x) => x.sets.filter((s) => (s.kg || 0) === x.top).reduce((a, s) => a + s.reps, 0);
+
+  if (allMax && (maxRpe == null || maxRpe < 10)) {
+    const kg = roundKg(top + inc);
+    return { kind: 'up', title: `+${fmt(inc, 2)} kg`, target: `${n} × ${ex.repMin} @ ${kgTxt(kg)}`,
+      plan: Array.from({ length: n }, () => ({ kg, reps: ex.repMin })),
+      why: `Toutes tes séries à ${kgTxt(top)} ont atteint ${ex.repMax} reps : palier validé. On monte la charge et on repart à ${ex.repMin} reps.` };
+  }
+  if (allMax) {
+    return { kind: 'hold', title: 'Consolide', target: `${n} × ${ex.repMax} @ ${kgTxt(top)}`,
+      plan: last.sets.map((s) => ({ kg: s.kg || 0, reps: s.reps })),
+      why: `Haut de fourchette atteint mais à l'échec (RPE 10). Refais la même séance avec 1 rep en réserve avant de monter.` };
+  }
+  if (H.length >= 3) {
+    const h3 = H.slice(0, 3);
+    if (h3.every((x) => x.top === top) && repsAtTop(h3[0]) <= repsAtTop(h3[2])) {
+      const kg = Math.max(0, roundTo(top * 0.9, inc));
+      return { kind: 'deload', title: 'Décharge −10 %', target: `${n} × ${ex.repMax} @ ${kgTxt(kg)}`,
+        plan: Array.from({ length: n }, () => ({ kg, reps: ex.repMax })),
+        why: `3 séances à ${kgTxt(top)} sans gagner de reps : tu stagnes. Allège d'environ 10 %, travaille propre, puis reprends la progression. Vérifie sommeil, protéines et récupération.` };
+    }
+  }
+  const plan = last.sets.map((s) => ({ kg: s.kg || 0, reps: (s.kg || 0) === top ? Math.min(s.reps + 1, ex.repMax) : s.reps }));
+  return { kind: 'reps', title: '+1 rep', target: `${kgTxt(top)} × ${plan.map((s) => s.reps).join('/')}`, plan,
+    why: `Garde ${kgTxt(top)} et gagne une rep par série. Quand toutes tes séries atteignent ${ex.repMax} reps, la charge montera.` };
+}
+
+export function bestE1rm(db, pid, exId) {
+  const H = exHistory(db, pid, exId);
+  return H.length ? Math.max(...H.map((x) => x.e1rm)) : 0;
+}
+
+// ---------- Corps ----------
+export const bmi = (kg, cm) => kg / (cm / 100) ** 2;
+export function bmiCat(b) {
+  if (b < 18.5) return { label: 'Insuffisance pondérale', tone: 'blue' };
+  if (b < 25) return { label: 'Corpulence normale', tone: 'green' };
+  if (b < 30) return { label: 'Surpoids', tone: 'yellow' };
+  return { label: 'Obésité', tone: 'red' };
+}
+export const healthyRange = (cm) => [18.5 * (cm / 100) ** 2, 24.9 * (cm / 100) ** 2];
+export function age(birth) {
+  if (!birth) return null;
+  const b = isoToDate(birth), n = new Date();
+  let a = n.getFullYear() - b.getFullYear();
+  if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--;
+  return a >= 5 && a < 120 ? a : null;
+}
+export const bmr = (sex, kg, cm, a) => 10 * kg + 6.25 * cm - 5 * a + (sex === 'F' ? -161 : 5); // Mifflin-St Jeor
+export function weekStart(iso) {
+  const d = isoToDate(iso);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return todayISO(d);
+}
+// Pente (régression linéaire) en unités / semaine. points: [{date, v}]
+export function slopePerWeek(points) {
+  if (points.length < 2) return null;
+  const xs = points.map((p) => isoToDate(p.date) / 864e5), ys = points.map((p) => p.v);
+  const mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
+  let num = 0, den = 0;
+  xs.forEach((x, i) => { num += (x - mx) * (ys[i] - my); den += (x - mx) ** 2; });
+  return den ? (num / den) * 7 : null;
+}
+export function movingAvg(points, days = 7) {
+  return points.map((p) => {
+    const win = points.filter((q) => { const d = daysBetween(q.date, p.date); return d >= 0 && d < days; });
+    return { date: p.date, v: win.reduce((a, q) => a + q.v, 0) / win.length };
+  });
+}
+
+// ---------- Sprint ----------
+export const STARTS = { debout: 'Debout', accroupi: '3 appuis', blocs: 'Blocs', lance: 'Lancé' };
+export const SPRINT_TYPES = {
+  accel: { label: 'Accélérations', desc: 'Départs et 10–30 m à intensité max. Développe la puissance de départ. Récup complète.',
+    blocks: [{ dist: 10, reps: 4, int: 100, start: 'accroupi' }, { dist: 20, reps: 4, int: 100, start: 'accroupi' }] },
+  vmax: { label: 'Vitesse max', desc: '30–60 m à 95–100 %. La qualité prime : arrête-toi si les chronos chutent de plus de 3 %.',
+    blocks: [{ dist: 30, reps: 3, int: 95, start: 'debout' }, { dist: 50, reps: 3, int: 100, start: 'debout' }] },
+  endu: { label: 'Endurance de vitesse', desc: '80–150 m à 90–95 %. Apprendre à maintenir sa vitesse en fin de course.',
+    blocks: [{ dist: 80, reps: 3, int: 90, start: 'debout' }, { dist: 120, reps: 2, int: 92, start: 'debout' }] },
+  lact: { label: 'Lactique', desc: '150–300 m à 85–90 %. Dur : bien s’échauffer, longues récupérations.',
+    blocks: [{ dist: 200, reps: 3, int: 85, start: 'debout' }] },
+  tempo: { label: 'Tempo', desc: 'Courses relâchées à 70–75 %, récup courte. Volume, technique, récupération active.',
+    blocks: [{ dist: 100, reps: 8, int: 70, start: 'debout' }] },
+  test: { label: 'Test chrono', desc: 'Établis tes records de référence : ils servent à calculer tous tes objectifs de chrono.',
+    blocks: [{ dist: 30, reps: 2, int: 100, start: 'accroupi' }, { dist: 60, reps: 1, int: 100, start: 'accroupi' }, { dist: 100, reps: 1, int: 100, start: 'accroupi' }] },
+  libre: { label: 'Libre', desc: 'Compose ta séance bloc par bloc.', blocks: [{ dist: 60, reps: 4, int: 90, start: 'debout' }] },
+};
+export const WARMUP = '10 min footing léger\nMobilité hanches / chevilles\nGammes : montées de genoux, talons-fesses, skippings\n3–4 accélérations progressives (60 → 90 %)';
+export function templateBlocks(type) {
+  return (SPRINT_TYPES[type] || SPRINT_TYPES.libre).blocks.map((b) => ({ ...b, rest: null, times: [] }));
+}
+// Récupération conseillée (s) : ~1 min / 10 m à intensité max, moins à intensité sous-max.
+export function restFor(dist, int) {
+  const per10 = int >= 95 ? 60 : int >= 85 ? 40 : int >= 75 ? 25 : 6;
+  const min = int >= 95 ? 120 : int >= 85 ? 90 : 45;
+  const s = Math.min(600, Math.max(min, (dist / 10) * per10));
+  return Math.round(s / 15) * 15;
+}
+export const blockRest = (b) => b.rest ?? restFor(b.dist, b.int);
+export const pbKey = (b) => (b.start === 'lance' ? `${b.dist}L` : String(b.dist));
+export const pbLabel = (p) => `${p.dist} m${p.lance ? ' lancé' : ''}`;
+
+export function sprintPBs(db, pid, excludeId) {
+  const pbs = {};
+  for (const s of db.sprints) {
+    if (s.pid !== pid || s.status !== 'done' || s.id === excludeId) continue;
+    for (const b of s.blocks) for (const t of b.times || []) {
+      if (!t) continue;
+      const k = pbKey(b);
+      if (!pbs[k] || t < pbs[k].t) pbs[k] = { t, date: s.date, dist: b.dist, lance: b.start === 'lance' };
+    }
+  }
+  return pbs;
+}
+// Chrono de référence pour un bloc : record exact, sinon estimation depuis la distance la plus proche.
+export function refTime(pbs, b) {
+  const k = pbKey(b);
+  if (pbs[k]) return { t: pbs[k].t, est: false };
+  const lance = b.start === 'lance';
+  const c = Object.values(pbs).filter((p) => p.lance === lance);
+  if (!c.length) return null;
+  c.sort((x, y) => Math.abs(Math.log(x.dist / b.dist)) - Math.abs(Math.log(y.dist / b.dist)));
+  const r = c[0], big = Math.max(r.dist, b.dist);
+  const k2 = big <= 60 ? 0.8 : big <= 150 ? 0.92 : 1.05; // la phase d'accélération pèse plus sur les courtes distances
+  return { t: r.t * Math.pow(b.dist / r.dist, k2), est: true, from: r.dist };
+}
+export const targetTime = (ref, int) => ref.t / (int / 100);
+export const sprintVolume = (s) => s.blocks.reduce((a, b) => a + b.dist * b.reps, 0);
+export const blocksSummary = (s) => s.blocks.map((b) => `${b.reps}×${b.dist} m`).join(' · ');

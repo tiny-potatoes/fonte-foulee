@@ -1,0 +1,185 @@
+// Stockage local (localStorage) avec chiffrement optionnel AES-GCM 256.
+// Aucune donnée n'est envoyée à un serveur : tout reste sur le téléphone.
+import { MUSCLES, EQUIP, MEASURES, COLORS, SPRINT_TYPES, STARTS } from './logic.js';
+
+const KP = 'ff:data', KE = 'ff:enc', KC = 'ff:corrupt';
+const ITER = 600000; // PBKDF2-SHA256, recommandation OWASP
+let db = null, key = null, salt = null, chain = Promise.resolve();
+
+const st = () => { try { return window.localStorage; } catch { return null; } };
+export const defaultDb = () => ({
+  v: 1, profiles: [], active: null, weights: [], measures: [], customEx: [], exPrefs: {},
+  workouts: [], activeWorkout: null, sprints: [], coachLog: [],
+  settings: { rest: 90, aiKey: '', aiModel: 'claude-sonnet-5-5' },
+});
+
+export function storageOK() {
+  try { const s = st(); s.setItem('ff:t', '1'); s.removeItem('ff:t'); return true; } catch { return false; }
+}
+export function hasLock() { try { return !!st()?.getItem(KE); } catch { return false; } }
+export const isEncrypted = () => !!key;
+
+export function loadPlain() {
+  let raw = null;
+  try { raw = st()?.getItem(KP); } catch { /* stockage indisponible */ }
+  if (!raw) return (db = defaultDb());
+  try { db = sanitize(JSON.parse(raw)); } catch { try { st().setItem(KC, raw); } catch { /* */ } db = defaultDb(); }
+  return db;
+}
+
+// ---------- Crypto ----------
+const enc = new TextEncoder(), dec = new TextDecoder();
+function b64e(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function b64d(s) { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+async function derive(pin, s, iter = ITER) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: s, iterations: iter, hash: 'SHA-256' }, base,
+    { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+export async function unlock(pin) {
+  const e = JSON.parse(st().getItem(KE));
+  const iter = Math.min(5e6, Math.max(100000, Number(e.iter) || ITER));
+  const s = b64d(e.salt);
+  const k = await derive(pin, s, iter);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(e.iv) }, k, b64d(e.ct)); // échoue si mauvais code
+  db = sanitize(JSON.parse(dec.decode(pt)));
+  key = k; salt = s;
+  return db;
+}
+async function write() {
+  const s = st();
+  if (!s || !db) return;
+  const json = JSON.stringify(db);
+  if (key) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(json)));
+    s.setItem(KE, JSON.stringify({ v: 1, iter: ITER, salt: b64e(salt), iv: b64e(iv), ct: b64e(ct) }));
+    s.removeItem(KP);
+  } else {
+    s.setItem(KP, json);
+  }
+}
+export function save() {
+  chain = chain.then(write).catch((err) => {
+    console.error(err);
+    window.dispatchEvent(new CustomEvent('ff:saveerror'));
+  });
+  return chain;
+}
+export async function enableLock(pin) {
+  salt = crypto.getRandomValues(new Uint8Array(16));
+  key = await derive(pin, salt);
+  await save();
+}
+export async function disableLock() {
+  key = null; salt = null;
+  await save();
+  st()?.removeItem(KE);
+}
+export function wipe() {
+  const s = st();
+  [KP, KE, KC].forEach((k) => s?.removeItem(k));
+  key = null; salt = null;
+  db = defaultDb();
+  return db;
+}
+export function replace(newDb) { db = newDb; return save(); }
+
+// ---------- Validation stricte (chargement & import) ----------
+const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '');
+const num = (v, min, max) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
+const int = (v, min, max) => { const n = num(v, min, max); return n == null ? null : Math.round(n); };
+const date = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+const id = (v) => (typeof v === 'string' && /^[a-zA-Z0-9-]{1,48}$/.test(v) ? v : null);
+const arr = (v, fn, max = 20000) => (Array.isArray(v) ? v.slice(0, max).map(fn).filter((x) => x != null) : []);
+const oneOf = (v, list, def) => (list.includes(v) ? v : def);
+
+function cleanSet(s) {
+  if (!s || typeof s !== 'object') return null;
+  return { kg: num(s.kg, 0, 1000), reps: int(s.reps, 0, 1000), rpe: num(s.rpe, 5, 10), done: s.done === true };
+}
+function cleanWorkout(w) {
+  if (!w || typeof w !== 'object') return null;
+  const i = id(w.id), pid = id(w.pid), d = date(w.date);
+  if (!i || !pid || !d) return null;
+  return {
+    id: i, pid, date: d, start: num(w.start, 0, 1e14) ?? Date.now(), end: num(w.end, 0, 1e14),
+    name: str(w.name, 60), notes: str(w.notes, 1000),
+    items: arr(w.items, (it) => {
+      const ex = id(it?.exId);
+      return ex ? { exId: ex, sets: arr(it.sets, cleanSet, 50) } : null;
+    }, 40),
+  };
+}
+const cleanPrefs = (p) => {
+  const repMin = int(p?.repMin, 1, 50) ?? 8;
+  return { repMin, repMax: Math.max(repMin, int(p?.repMax, 1, 100) ?? 12), inc: num(p?.inc, 0, 50) ?? 2.5 };
+};
+
+export function sanitize(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('format');
+  const d = defaultDb();
+  d.profiles = arr(o.profiles, (p) => {
+    const i = id(p?.id), n = str(p?.name, 30).trim();
+    if (!i || !n) return null;
+    const days = Array.isArray(p.remind?.days)
+      ? [...new Set(p.remind.days.map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))] : [1, 3, 5];
+    return {
+      id: i, name: n, sex: p.sex === 'F' ? 'F' : 'M', birth: date(p.birth), height: num(p.height, 100, 250),
+      activity: num(p.activity, 1.2, 2) ?? 1.55, color: oneOf(p.color, COLORS, COLORS[0]),
+      remind: { on: p.remind?.on !== false, days, time: /^\d{2}:\d{2}$/.test(p.remind?.time) ? p.remind.time : '08:00' },
+    };
+  }, 20);
+  d.active = id(o.active);
+  d.weights = arr(o.weights, (w) => {
+    const i = id(w?.id), pid = id(w?.pid), dt = date(w?.date), kg = num(w?.kg, 20, 400);
+    return i && pid && dt && kg ? { id: i, pid, date: dt, kg } : null;
+  });
+  d.measures = arr(o.measures, (m) => {
+    const i = id(m?.id), pid = id(m?.pid), dt = date(m?.date);
+    if (!i || !pid || !dt) return null;
+    const r = { id: i, pid, date: dt };
+    let any = false;
+    for (const [k] of MEASURES) { r[k] = num(m[k], 5, 300); if (r[k] != null) any = true; }
+    return any ? r : null;
+  });
+  d.customEx = arr(o.customEx, (e) => {
+    const i = id(e?.id), n = str(e?.name, 60).trim();
+    if (!i || !n) return null;
+    return { id: i, name: n, muscle: oneOf(e.muscle, MUSCLES, 'Autre'), equip: oneOf(e.equip, Object.keys(EQUIP), 'machine'), custom: true, ...cleanPrefs(e) };
+  }, 300);
+  if (o.exPrefs && typeof o.exPrefs === 'object') {
+    for (const k of Object.keys(o.exPrefs).slice(0, 300)) if (id(k)) d.exPrefs[k] = cleanPrefs(o.exPrefs[k]);
+  }
+  d.workouts = arr(o.workouts, cleanWorkout);
+  d.activeWorkout = o.activeWorkout ? cleanWorkout(o.activeWorkout) : null;
+  d.sprints = arr(o.sprints, (s) => {
+    const i = id(s?.id), pid = id(s?.pid), dt = date(s?.date);
+    if (!i || !pid || !dt) return null;
+    return {
+      id: i, pid, date: dt, type: oneOf(s.type, Object.keys(SPRINT_TYPES), 'libre'), title: str(s.title, 60),
+      status: s.status === 'done' ? 'done' : 'planned', warmup: str(s.warmup, 1500), notes: str(s.notes, 1500),
+      rpe: int(s.rpe, 1, 10),
+      blocks: arr(s.blocks, (b) => {
+        const dist = int(b?.dist, 5, 2000), reps = int(b?.reps, 1, 30);
+        if (!dist || !reps) return null;
+        return {
+          dist, reps, int: num(b.int, 50, 100) ?? 90, start: oneOf(b.start, Object.keys(STARTS), 'debout'),
+          rest: int(b.rest, 0, 1800), times: Array.isArray(b.times) ? b.times.slice(0, 30).map((t) => num(t, 0.5, 900)) : [],
+        };
+      }, 20),
+    };
+  });
+  d.coachLog = arr(o.coachLog, (c) => {
+    const pid = id(c?.pid), dt = date(c?.date);
+    return pid && dt ? { pid, date: dt, q: str(c.q, 1000), a: str(c.a, 30000) } : null;
+  }, 30);
+  const s = o.settings || {};
+  d.settings = {
+    rest: int(s.rest, 15, 600) ?? 90,
+    aiKey: typeof s.aiKey === 'string' && /^[\x21-\x7e]{0,300}$/.test(s.aiKey) ? s.aiKey : '',
+    aiModel: typeof s.aiModel === 'string' && /^[a-z0-9.-]{1,60}$/.test(s.aiModel) ? s.aiModel : 'claude-sonnet-5-5',
+  };
+  if (!d.profiles.some((p) => p.id === d.active)) d.active = d.profiles[0]?.id || null;
+  return d;
+}

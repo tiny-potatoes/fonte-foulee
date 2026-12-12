@@ -1,0 +1,133 @@
+// Coach IA : construit un résumé de tes données et l'envoie (si tu le choisis) à l'API Claude.
+// Le prénom n'est jamais envoyé. La clé API reste sur ton téléphone.
+import { h, todayISO, daysBetween, fmt } from './util.js';
+import * as L from './logic.js';
+
+export const SYSTEM = `Tu es un coach de préparation physique francophone, spécialiste de la musculation (hypertrophie/force) et du sprint.
+Tu analyses les données d'entraînement d'un étudiant. Règles :
+- Appuie-toi UNIQUEMENT sur les données fournies ; cite des chiffres précis (charges, reps, chronos, dates).
+- Applique les principes de base : surcharge progressive (double progression), récupération, spécificité, gestion de la fatigue entre sprint et jambes.
+- Sois concret : donne des actions claires pour les prochaines séances (charges, reps, distances, récupérations).
+- Si des données manquent pour conclure, dis-le et indique quoi mesurer.
+- Pas de diagnostic médical ; en cas de douleur, oriente vers un professionnel de santé.
+- Réponds en français, en Markdown simple (titres ##, listes -, **gras**), 350 mots maximum.`;
+
+export const QUESTIONS = [
+  'Fais le bilan de ma progression du dernier mois',
+  'Où est-ce que je stagne et pourquoi ?',
+  'Propose ma semaine prochaine (muscu + sprint)',
+  'Mon poids et mes mensurations vont-ils dans le bon sens ?',
+  'Comment améliorer mes chronos ?',
+];
+
+export function buildContext(db, pid) {
+  const p = db.profiles.find((x) => x.id === pid);
+  const today = todayISO();
+  const out = [`Date du jour : ${today}`];
+  const a = L.age(p.birth);
+  out.push(`Profil : ${p.sex === 'F' ? 'femme' : 'homme'}${a ? `, ${a} ans` : ''}${p.height ? `, ${p.height} cm` : ''}. Pratique la musculation et le sprint.`);
+
+  const ws = db.weights.filter((w) => w.pid === pid).sort((x, y) => x.date.localeCompare(y.date));
+  const recentW = ws.filter((w) => daysBetween(w.date, today) <= 90);
+  if (ws.length) {
+    const last = ws.at(-1);
+    out.push(`\n## Poids\nDernier : ${fmt(last.kg)} kg (${last.date})${p.height ? `, IMC ${fmt(L.bmi(last.kg, p.height))}` : ''}.`);
+    const sl = L.slopePerWeek(recentW.map((w) => ({ date: w.date, v: w.kg })));
+    if (sl != null) out.push(`Tendance 90 j : ${fmt(sl, 2)} kg/semaine.`);
+    out.push('Pesées récentes : ' + recentW.slice(-15).map((w) => `${w.date.slice(5)} ${fmt(w.kg)}`).join(' ; '));
+  }
+  const ms = db.measures.filter((m) => m.pid === pid).sort((x, y) => x.date.localeCompare(y.date));
+  if (ms.length) {
+    out.push('\n## Mensurations (cm)');
+    for (const [k, lab] of L.MEASURES) {
+      const v = ms.filter((m) => m[k] != null);
+      if (!v.length) continue;
+      out.push(`${lab} : ${v.length > 1 ? `${fmt(v[0][k])} (${v[0].date}) → ` : ''}${fmt(v.at(-1)[k])} (${v.at(-1).date})`);
+    }
+  }
+  const wk = db.workouts.filter((w) => w.pid === pid && daysBetween(w.date, today) <= 45)
+    .sort((x, y) => y.date.localeCompare(x.date)).slice(0, 14);
+  if (wk.length) {
+    out.push('\n## Séances de musculation (45 derniers jours, plus récentes en premier)');
+    for (const w of wk) {
+      const items = w.items.map((it) => {
+        const ex = L.getEx(db, it.exId);
+        const sets = it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}${s.rpe ? `@${s.rpe}` : ''}`).join(', ');
+        return `${ex.name} [${sets}]`;
+      }).join(' ; ');
+      out.push(`- ${w.date}${w.name ? ` « ${w.name} »` : ''} : ${items}`);
+    }
+    const exIds = [...new Set(db.workouts.filter((w) => w.pid === pid).flatMap((w) => w.items.map((i) => i.exId)))];
+    const prog = [];
+    for (const exId of exIds) {
+      const H = L.exHistory(db, pid, exId);
+      if (H.length < 2) continue;
+      const ex = L.getEx(db, exId), first = H.at(-1), last = H[0], sg = L.suggest(db, pid, exId);
+      prog.push(`- ${ex.name} (fourchette ${ex.repMin}-${ex.repMax}) : 1RM estimé ${fmt(first.e1rm)} kg (${first.date}) → ${fmt(last.e1rm)} kg (${last.date}), ${H.length} séances. Suggestion de l'app : ${sg.title} (${sg.target}).`);
+    }
+    if (prog.length) out.push('\n## Progression par exercice\n' + prog.join('\n'));
+  }
+  const pbs = L.sprintPBs(db, pid);
+  const pbl = Object.values(pbs).sort((x, y) => x.dist - y.dist);
+  if (pbl.length) out.push('\n## Records sprint\n' + pbl.map((r) => `- ${L.pbLabel(r)} : ${fmt(r.t, 2)} s (${r.date}), ${fmt((r.dist / r.t) * 3.6)} km/h`).join('\n'));
+  const sp = db.sprints.filter((s) => s.pid === pid).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 8);
+  if (sp.length) {
+    out.push('\n## Séances de sprint (récentes et prévues)');
+    for (const s of sp) {
+      const bl = s.blocks.map((b) => {
+        const t = (b.times || []).filter(Boolean).map((x) => fmt(x, 2)).join('/');
+        return `${b.reps}×${b.dist} m à ${b.int} % (${L.STARTS[b.start]}, récup ${Math.round(L.blockRest(b) / 60 * 10) / 10} min)${t ? ` chronos : ${t} s` : ''}`;
+      }).join(' ; ');
+      out.push(`- ${s.date} ${s.status === 'done' ? 'faite' : 'PRÉVUE'} · ${L.SPRINT_TYPES[s.type].label}${s.rpe ? ` · ressenti ${s.rpe}/10` : ''} : ${bl}`);
+    }
+  }
+  if (out.length < 3) out.push('\n(Pas encore de données d’entraînement enregistrées.)');
+  return out.join('\n').slice(0, 14000);
+}
+
+export function buildPrompt(ctx, q) {
+  return `${SYSTEM}\n\n=== MES DONNÉES ===\n${ctx}\n\n=== MA QUESTION ===\n${q}`;
+}
+
+export async function ask({ key, model, ctx, q, signal }) {
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+    headers: {
+      'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({ model, max_tokens: 1600, system: SYSTEM,
+      messages: [{ role: 'user', content: `Voici mes données d'entraînement :\n\n${ctx}\n\nQuestion : ${q}` }] }),
+  });
+  if (!r.ok) {
+    let msg = '';
+    try { msg = (await r.json())?.error?.message || ''; } catch { /* */ }
+    if (r.status === 401) throw new Error('Clé API invalide.');
+    if (r.status === 429) throw new Error('Trop de requêtes, réessaie dans un instant.');
+    if (r.status === 404) throw new Error('Modèle introuvable : vérifie le nom du modèle dans les réglages du coach.');
+    throw new Error(`Erreur ${r.status}${msg ? ' : ' + msg.slice(0, 200) : ''}`);
+  }
+  const j = await r.json();
+  return (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+}
+
+// Markdown minimal -> DOM (texte uniquement, aucune balise HTML interprétée).
+function inline(text) {
+  const parts = String(text).split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((p) => (p.startsWith('**') && p.endsWith('**') && p.length > 4 ? h('strong', {}, p.slice(2, -2)) : p));
+}
+export function renderMarkdown(md) {
+  const out = [];
+  let list = null;
+  for (const raw of String(md).split('\n')) {
+    const line = raw.trimEnd();
+    const li = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/);
+    if (li) { if (!list) { list = h('ul', {}); out.push(list); } list.append(h('li', {}, inline(li[1]))); continue; }
+    list = null;
+    if (!line.trim()) continue;
+    const hd = line.match(/^#{1,6}\s+(.*)$/);
+    if (hd) out.push(h('h4', {}, inline(hd[1])));
+    else out.push(h('p', {}, inline(line)));
+  }
+  return h('div', { class: 'md' }, out);
+}
