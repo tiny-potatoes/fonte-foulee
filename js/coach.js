@@ -1,13 +1,14 @@
-// Coach IA : construit un résumé de tes données et l'envoie (si tu le choisis) à l'API Claude.
-// Le prénom n'est jamais envoyé. La clé API reste sur ton téléphone.
+// Le Big (coach IA) : construit un résumé de tes données et l'envoie à Claude,
+// via ton relais Cloudflare (la clé API reste cachée dans le relais). Le prénom n'est jamais envoyé.
 import { h, todayISO, daysBetween, fmt } from './util.js';
 import * as L from './logic.js';
 
-export const SYSTEM = `Tu es un coach de préparation physique francophone, spécialiste de la musculation (hypertrophie/force) et du sprint.
+export const SYSTEM = `Tu es « le Big », le coach de préparation physique de deux potes étudiants. Tu tutoies, tu es motivant et direct, sans en faire trop. Tu es spécialiste de la musculation (hypertrophie/force) et du sprint.
 Tu analyses les données d'entraînement d'un étudiant. Règles :
 - Appuie-toi UNIQUEMENT sur les données fournies ; cite des chiffres précis (charges, reps, chronos, dates).
 - Applique les principes de base : surcharge progressive (double progression), récupération, spécificité, gestion de la fatigue entre sprint et jambes.
 - Sois concret : donne des actions claires pour les prochaines séances (charges, reps, distances, récupérations).
+- Le RPE est le ressenti après la série : 10 = échec, 9 = 1 rep en réserve, 8 = 2 reps, 7 = 3 reps, 6 = facile.
 - Si des données manquent pour conclure, dis-le et indique quoi mesurer.
 - Pas de diagnostic médical ; en cas de douleur, oriente vers un professionnel de santé.
 - Réponds en français, en Markdown simple (titres ##, listes -, **gras**), 350 mots maximum.`;
@@ -89,20 +90,21 @@ export function buildPrompt(ctx, q) {
   return `${SYSTEM}\n\n=== MES DONNÉES ===\n${ctx}\n\n=== MA QUESTION ===\n${q}`;
 }
 
-export async function ask({ key, model, ctx, q, signal }) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST', signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
-    headers: {
-      'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
+// Via le relais (recommandé) : { proxy, code }. Ou en direct avec une clé : { key }.
+export async function ask({ proxy, code, key, model, ctx, q, signal }) {
+  const headers = proxy
+    ? { 'content-type': 'application/json', 'x-access-code': code }
+    : { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+  const r = await fetch(proxy || 'https://api.anthropic.com/v1/messages', {
+    method: 'POST', signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', headers,
     body: JSON.stringify({ model, max_tokens: 1600, system: SYSTEM,
       messages: [{ role: 'user', content: `Voici mes données d'entraînement :\n\n${ctx}\n\nQuestion : ${q}` }] }),
   });
   if (!r.ok) {
     let msg = '';
     try { msg = (await r.json())?.error?.message || ''; } catch { /* */ }
-    if (r.status === 401) throw new Error('Clé API invalide.');
+    if (r.status === 401) throw new Error(proxy ? 'Code d’accès refusé par le Big.' : 'Clé API invalide.');
+    if (r.status === 403) throw new Error('Le relais refuse ce site : vérifie ALLOWED_ORIGIN dans Cloudflare.');
     if (r.status === 429) throw new Error('Trop de requêtes, réessaie dans un instant.');
     if (r.status === 404) throw new Error('Modèle introuvable : vérifie le nom du modèle dans les réglages du coach.');
     throw new Error(`Erreur ${r.status}${msg ? ' : ' + msg.slice(0, 200) : ''}`);

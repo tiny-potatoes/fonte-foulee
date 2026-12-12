@@ -1,93 +1,134 @@
 # Fonte & Foulée 🏋️⚡
 
-A web app (PWA) for tracking **weight training** and **sprint** work, with automatic progressive overload, body tracking (weight, BMI, body measurements), weigh-in reminders and an AI coach.
-No account, no server: **each person's data stays on their own phone.**
+Appli web (PWA) de suivi **musculation** et **sprint** : surcharge progressive automatique, suivi du corps (poids, IMC, mensurations), rappels de pesée et **le Big**, ton coach IA.
+Pas de compte, pas de serveur pour tes données : **elles restent sur ton téléphone.**
 
 ---
 
-## 1. Put it online for free (GitHub Pages) – 5 minutes
+## 1. Mettre en ligne gratuitement (GitHub Pages)
 
-1. Create a GitHub account (and **turn on two-factor authentication**: Settings → Password and authentication).
-2. Click **New repository** → name it, for example, `fonte-foulee` → **Public** → *Create repository*.
-3. Click **uploading an existing file**, then drag **everything in this folder** onto the page (the `css`, `js` and `icons` folders, plus `index.html`, `sw.js`, `manifest.webmanifest`, `.nojekyll`). Click *Commit changes*.
-   > Hidden files: if `.nojekyll` doesn't show up, it doesn't matter, the app works without it.
-4. **Settings → Pages** → *Source*: `Deploy from a branch` → Branch `main` / `/ (root)` → *Save*.
-5. After 1–2 minutes your app is live at:
-   `https://YOUR-USERNAME.github.io/fonte-foulee/`
+1. Crée un compte GitHub et **active la double authentification** (Settings → Password and authentication).
+2. **New repository** → nom `fonte-foulee` → **Public** → *Create repository*.
+3. Clique sur **uploading an existing file**, glisse **tout le contenu de ce dossier** (dossiers `css`, `js`, `icons`, `worker` et les fichiers `index.html`, `sw.js`, `manifest.webmanifest`…) → *Commit changes*.
+4. **Settings → Pages** → Source : `Deploy from a branch` → Branch `main` / `/ (root)` → *Save*.
+5. 1 à 2 minutes plus tard : `https://TON-PSEUDO.github.io/fonte-foulee/`
 
-Send that link to your friend: **each of you installs it on your own phone**, and each person's data stays separate.
+⚠️ `index.html` doit être **à la racine** du dépôt, pas dans un sous-dossier.
 
-## 2. Install it on your phone
+## 2. Installer sur le téléphone
 
-- **iPhone (Safari)**: open the link → Share button → **Add to Home Screen**.
-- **Android (Chrome)**: open the link → ⋮ menu → **Install app**.
+- **iPhone (Safari)** : ouvre le lien → Partager → **Sur l'écran d'accueil**.
+- **Android (Chrome)** : ouvre le lien → menu ⋮ → **Installer l'application**.
 
-Once installed, it opens full-screen like a regular app and works **offline**.
+Chacun installe l'appli sur son propre téléphone ; les données de chacun restent séparées.
 
-## 3. Features
+## 3. Fonctionnalités
 
-| Tab | Contents |
+| Onglet | Contenu |
 |---|---|
-| **Home** | Greeting with your first name, weight, BMI, sessions this week, next sprint, quick actions, weigh-in banner |
-| **Muscu** | Log a session: exercise, kg, reps, RPE, ✓ for each set, automatic **rest timer**. Every exercise shows **today's target** (progressive overload). History, 1RM chart, records |
-| **Sprint** | **Plan ahead**: distances, reps, intensity %, start type, suggested rest. **Target times** worked out from your records. Log your times (gap vs. target, km/h), records per distance |
-| **Body** | Profile card (age, height, weight, **BMI** with scale, healthy weight range, waist-to-height ratio, base metabolism, estimated daily expenditure). **Weight** (chart + trend in kg/week), **Measurements** (8 measurements), **Reminders** |
-| **Coach** | A language model analyzes all your data and gives you concrete advice |
+| **Accueil** | Salut + prénom, poids, IMC, séances de la semaine, prochain sprint, actions rapides, bannière les jours de pesée |
+| **Muscu** | Séance : exo, kg, reps, ✓ par série, puis ton **ressenti** (Facile → À fond). Minuteur de repos automatique. **Objectif du jour** par exo (surcharge progressive). Historique, courbe 1RM, records |
+| **Sprint** | **Planification à l'avance** : distances, reps, intensité %, départ, récup conseillée. **Chronos cibles** calculés depuis tes records. Saisie des temps (écart, km/h), records par distance |
+| **Corps** | Fiche profil, **IMC** avec échelle, poids de forme, ratio taille/hauteur, métabolisme, dépense. **Poids** (courbe + tendance), **Mensurations** (8 mesures), **Rappels** |
+| **Le Big** | Ton coach IA : il connaît toutes tes données et répond à tes questions |
 
-### Progressive overload: how it works (double progression)
-Each exercise has a rep range (e.g. 6–10 for bench press) and a weight increment (e.g. +2.5 kg).
-1. Same weight → you aim for **+1 rep per set** each session.
-2. Every set reaches the top of the range (and you weren't at failure, RPE < 10) → **+increment**, back to the bottom of the range.
-3. 3 sessions at the same weight without gaining reps → **stagnation → −10 % deload**, then you work back up.
+### Surcharge progressive (double progression)
+Chaque exo a une fourchette de reps (ex. 6–10 au développé couché) et un incrément (ex. +2,5 kg).
+1. Même charge → vise **+1 rep par série** à chaque séance.
+2. Toutes les séries au haut de la fourchette (et pas « À fond ») → **+incrément**, retour au bas de la fourchette.
+3. 3 séances à la même charge sans gagner de reps → **décharge −10 %**, puis tu remontes.
 
-You can change the range and increment of any exercise (Muscu → Exercises → tap the exercise).
+Fourchette et incrément modifiables : Muscu → Exercices → touche l'exo.
 
-### Sprint: target times
-- Target = record ÷ intensity (e.g. record 4.25 s at 95 % → target 4.47 s).
-- No record at that distance? It's **estimated** from your nearest distance.
-- Suggested rest: about 1 min per 10 m at maximum intensity, less at sub-maximal pace.
-- Start with a **"Time trial"** session to set your reference times.
+### Le ressenti (RPE)
+Après chaque série validée, l'appli te demande comment tu te sens : **Facile** (4+ reps en réserve), **Correct** (3), **Dur** (2), **Très dur** (1), **À fond** (échec). Désactivable dans les réglages. Il sert à l'appli (un palier atteint « à fond » est consolidé avant de monter) et au Big.
 
-### Reminders (weigh-in + waist measurement 3× a week)
-A website hosted for free can't send notifications when it's closed (that needs a server). The reliable solution: **Body → Reminders → "Add to my calendar (.ics)"**. That puts a recurring event (Mon/Wed/Fri at 8:00 by default, adjustable) in your phone's calendar, and the calendar notifies you. Inside the app, a banner reminds you on weigh-in days.
+### Sprint : chronos cibles
+- Cible = record ÷ intensité (record 4,25 s à 95 % → cible 4,47 s).
+- Pas de record sur la distance ? Il est **estimé** depuis la distance la plus proche.
+- Récup conseillée : ~1 min / 10 m à intensité max, moins en sous-max.
+- Commence par une séance **« Test chrono »** pour poser tes références.
 
-## 4. AI coach
+### Rappels (pesée + tour de taille 3×/semaine)
+Un site gratuit ne peut pas notifier quand il est fermé. Solution fiable : **Corps → Rappels → « Ajouter à mon agenda (.ics) »** : ton agenda te notifie (lun/mer/ven 8 h par défaut). Dans l'appli, une bannière te le rappelle aussi.
 
-Two ways to use it:
-- **Free**: "Copy prompt" → paste it into Claude or ChatGPT.
-- **Built-in**: create an API key at <https://console.anthropic.com> (pay as you go, a few cents per analysis — **set a monthly spending limit**), paste it into Coach → "Connect to Claude".
-  - The key is stored **only on your phone** (encrypted if you turn on the lock code) and is sent only to `api.anthropic.com`.
-  - Each person uses their own key. Never put a key in the GitHub code.
-  - Your first name is never sent to the AI. You can see exactly what gets sent ("What the coach receives").
+## 4. Le Big (coach IA) : ta clé, personne d'autre
 
-## 5. Security
+**Pourquoi la clé n'est pas dans le code :** un site GitHub Pages est public, n'importe qui pourrait lire ta clé dans les fichiers et dépenser ton argent (et Anthropic désactive automatiquement les clés trouvées sur GitHub). La solution : un petit **relais gratuit** sur Cloudflare garde la clé secrète et transmet les questions du Big. Ton pote et toi ne tapez jamais de clé, juste un code une seule fois (ou un lien d'invitation).
 
-- **No server, no database**: nothing to hack remotely, no central data leak possible. GitHub only hosts the code (public), never your data.
-- **Strict CSP** (Content Security Policy): no external scripts, no CDN, no inline scripts; network connections are allowed only to the site itself and the Claude API.
-- **XSS protection**: nothing you type is ever interpreted as HTML/JS (the interface is built node by node, never with `innerHTML`).
-- **Imports validated** field by field (types, ranges, formats, size).
-- **Lock code** (Settings): encrypts all data with **AES-256-GCM**, key derived with **PBKDF2-SHA256, 600,000 iterations**, with brute-force throttling. Use 6+ characters. ⚠️ A forgotten code = lost data.
-- No trackers, no analytics, `no-referrer`.
+### a. Créer le relais (10 min, gratuit)
+1. Crée un compte sur <https://dash.cloudflare.com>.
+2. **Workers & Pages → Create → Create Worker** (modèle Hello World). Nom : `le-big` → **Deploy**.
+3. **Edit Code** : efface tout, colle le contenu de `worker/worker.js` → **Deploy**.
+4. Sur la page du worker : **Settings → Variables and Secrets → Add** :
 
-**Back up regularly** (Settings → Export): if you clear Safari/Chrome data, local data is deleted.
+   | Type | Nom | Valeur |
+   |---|---|---|
+   | Secret | `ANTHROPIC_API_KEY` | ta clé `sk-ant-…` (créée sur console.anthropic.com) |
+   | Secret | `ACCESS_CODES` | un code par personne, séparés par une virgule, ex. `lucas-7Gk2pQ9xR,pote-Vb4mT8zrW` |
+   | Texte | `ALLOWED_ORIGIN` | `https://TON-PSEUDO.github.io` (sans `/` à la fin) |
 
-## 6. Customize
+   → **Deploy**.
+5. Copie l'adresse du worker (ex. `https://le-big.ton-sous-domaine.workers.dev`).
 
-- **App name**: `APP_NAME` at the top of `js/app.js`, plus `<title>` in `index.html` and `manifest.webmanifest`.
-- **Colors**: CSS variables at the top of `css/app.css` (`--lime`, `--orange`…).
-- **Exercises**: the `PRESETS` list in `js/logic.js` (or create them straight from the app).
-- After changing a file, bump `CACHE` in `sw.js` (e.g. `fonte-v1.0.1`) so phones pick up the update.
+> Codes : 8 caractères minimum ; lettres, chiffres, `-` et `_` uniquement. Rends-les difficiles à deviner (pas `lucas123`).
+
+### b. Brancher le relais dans l'appli
+Sur GitHub, ouvre `js/config.js` → crayon → remplace `''` par ton adresse :
+```js
+export const BIG_PROXY_URL = 'https://le-big.ton-sous-domaine.workers.dev';
+```
+→ *Commit changes*. Cette adresse n'est pas secrète : sans code valide, le relais refuse tout.
+
+### c. Connecter les téléphones (une seule fois)
+Envoie ce lien **en privé** à ton pote (il contient son code) :
+```
+https://TON-PSEUDO.github.io/fonte-foulee/#acces=pote-Vb4mT8zrW
+```
+Il l'ouvre → le Big est connecté, le code est enregistré sur son téléphone et effacé de l'adresse. Fais pareil avec ton code. (Ou tape le code dans l'onglet Le Big.)
+
+### d. Garder la main sur le coût
+- **Fixe une limite de dépense mensuelle** sur console.anthropic.com (ex. 5 €) : c'est ton filet de sécurité.
+- Le relais plafonne chaque réponse (1 600 tokens) : de l'ordre de quelques centimes par question avec Sonnet.
+- Couper l'accès de quelqu'un : retire son code de `ACCESS_CODES` → Deploy.
+
+### Qui peut faire quoi
+- Un visiteur de ton site **sans code** : refusé par le relais.
+- Un autre site qui essaierait d'utiliser ton relais : refusé (contrôle de l'origine).
+- La clé n'est **jamais** sur les téléphones ni sur GitHub.
+
+Sans relais, en dépannage : l'onglet Le Big permet aussi de copier la question avec tes données pour la coller dans Claude ou ChatGPT.
+
+## 5. Sécurité
+
+- **Pas de serveur ni de base de données** pour tes données : rien à pirater à distance. GitHub n'héberge que le code.
+- **CSP stricte** : aucun script externe, aucun CDN ; connexions autorisées seulement vers le site, l'API Claude et ton relais `workers.dev`.
+- **Protection XSS** : rien de ce que tu tapes n'est interprété comme du code.
+- **Imports validés** champ par champ.
+- **Verrouillage par code** (Réglages) : chiffrement **AES-256-GCM**, clé dérivée **PBKDF2-SHA256, 600 000 itérations**. ⚠️ Code oublié = données perdues.
+- Aucun traceur, aucune statistique.
+
+**Sauvegarde régulièrement** (Réglages → Exporter) : si tu effaces les données de Safari/Chrome, tout est perdu. Les codes et clés ne sont jamais exportés.
+
+## 6. Personnaliser et mettre à jour
+
+- **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
+- **Couleurs** : variables en haut de `css/app.css`.
+- **Exercices** : liste `PRESETS` dans `js/logic.js` (ou crée-les dans l'appli).
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.1.0` → `fonte-v1.1.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
-index.html            entry page + CSP
+index.html            page d'entrée + CSP
 css/app.css           design
-js/app.js             screens & navigation
-js/logic.js           overload, BMI, sprint calculations
-js/store.js           local storage, encryption, validation
-js/coach.js           AI coach (context + Claude API)
-js/charts.js          SVG charts
-js/util.js            DOM helpers, icons, formats
-sw.js                 offline mode
-manifest.webmanifest  installable app
+js/app.js             écrans & navigation
+js/logic.js           surcharge progressive, IMC, sprint
+js/store.js           stockage local, chiffrement, validation
+js/coach.js           le Big (contexte + appel)
+js/config.js          adresse du relais du Big
+js/charts.js          graphiques SVG
+js/util.js            DOM, icônes, formats
+worker/worker.js      relais Cloudflare (cache la clé API)
+sw.js                 hors-ligne
+manifest.webmanifest  appli installable
 ```

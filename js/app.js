@@ -4,13 +4,14 @@ import * as S from './store.js';
 import * as L from './logic.js';
 import * as C from './coach.js';
 import { lineChart } from './charts.js';
+import { BIG_PROXY_URL } from './config.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const root = document.getElementById('app');
 let db = null;
 const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
-const TABS = [['home', 'Accueil', 'home'], ['muscu', 'Muscu', 'dumbbell'], ['sprint', 'Sprint', 'bolt'], ['corps', 'Corps', 'scale'], ['coach', 'Coach', 'sparkles']];
+const TABS = [['home', 'Accueil', 'home'], ['muscu', 'Muscu', 'dumbbell'], ['sprint', 'Sprint', 'bolt'], ['corps', 'Corps', 'scale'], ['coach', 'Le Big', 'sparkles']];
 const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
@@ -297,7 +298,7 @@ function ExerciseCard(p, w, it, idx) {
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Options de l’exercice', onclick: () => exerciseMenu(w, idx) }, icon('dots'))),
     Suggestion(sg, H[0]),
     h('div', { class: 'sets' },
-      h('div', { class: 'set-row head' }, h('span', {}, 'Série'), h('span', {}, ex.equip === 'pdc' ? 'Lest kg' : 'kg'), h('span', {}, 'Reps'), h('span', {}, 'RPE'), h('span', {})),
+      h('div', { class: 'set-row head' }, h('span', {}, 'Série'), h('span', {}, ex.equip === 'pdc' ? 'Lest kg' : 'kg'), h('span', {}, 'Reps'), h('span', {}, 'Ressenti'), h('span', {})),
       it.sets.map((s, si) => SetRow(ex, it, s, si, best))),
     h('div', { class: 'ex-actions' },
       Btn('Série', () => { const pr = it.sets.at(-1); it.sets.push({ kg: pr?.kg ?? null, reps: pr?.reps ?? null, rpe: null, done: false }); save(); render(); }, 'small ghost', 'plus'),
@@ -314,8 +315,8 @@ function SetRow(ex, it, s, si, best) {
   const kg = numInput(s.kg, (e) => { s.kg = parseNum(e.target.value); save(); }, { class: 'num', placeholder: '0', 'aria-label': `Charge série ${si + 1}`, enterKeyHint: 'next' });
   const reps = h('input', { class: 'num', inputMode: 'numeric', value: s.reps ?? '', placeholder: '0', autocomplete: 'off', 'aria-label': `Répétitions série ${si + 1}`,
     oninput: (e) => { const n = parseNum(e.target.value); s.reps = n == null ? null : Math.max(0, Math.round(n)); save(); } });
-  const rpe = h('select', { class: 'rpe', 'aria-label': 'RPE (difficulté ressentie)', onchange: (e) => { s.rpe = e.target.value ? Number(e.target.value) : null; save(); } },
-    h('option', { value: '' }, '–'), [6, 7, 8, 9, 10].map((v) => h('option', { value: String(v), selected: s.rpe === v }, String(v))));
+  const f = FEEL.find((x) => x[0] === s.rpe);
+  const rpe = h('button', { class: 'feel' + (f ? ' f' + f[0] : ''), type: 'button', 'aria-label': `Ressenti série ${si + 1} : ${f ? f[1] : 'non renseigné'}`, onclick: () => openFeel(s) }, f ? f[2] : '–');
   return h('div', { class: 'set-row' + (s.done ? ' done' : '') }, h('span', { class: 'idx' }, String(si + 1)), kg, reps, rpe,
     h('button', { class: 'check' + (s.done ? ' on' : ''), type: 'button', 'aria-label': s.done ? 'Annuler la validation' : 'Valider la série',
       onclick: () => {
@@ -323,11 +324,31 @@ function SetRow(ex, it, s, si, best) {
           if (!s.reps) return toast('Indique le nombre de reps');
           s.done = true;
           startRest(db.settings.rest);
+          if (s.rpe == null && db.settings.askFeel) setTimeout(() => openFeel(s, true), 250);
           const e = L.e1rm(s.kg || 0, s.reps);
           if (best > 0 && (s.kg || 0) > 0 && e > best + 0.01) toast(`Record ! 1RM estimé ${fmt(e)} kg`, 'pr');
         } else s.done = false;
         save(); render();
       } }, icon('check', 20)));
+}
+// Ressenti après la série (RPE) : [valeur, libellé, abréviation, explication]
+const FEEL = [
+  [6, 'Facile', 'Facile', 'Encore 4 reps ou plus en réserve'],
+  [7, 'Correct', 'OK', 'Encore 3 reps dans le réservoir'],
+  [8, 'Dur', 'Dur', 'Encore 2 reps possibles'],
+  [9, 'Très dur', 'T. dur', 'Une seule rep de plus, max'],
+  [10, 'À fond', 'Max', 'Impossible d’en faire une de plus (échec)'],
+];
+const feelLabel = (v) => FEEL.find((x) => x[0] === v)?.[1];
+function openFeel(set, auto = false) {
+  const sh = openSheet('Comment tu te sens ?', () => [
+    h('p', { class: 'muted small' }, 'Ton ressenti juste après la série. Il aide l’appli (et le Big) à savoir s’il faut monter la charge ou consolider.'),
+    h('div', { class: 'feel-list' }, FEEL.map(([v, lab, , why]) => h('button', { class: 'feel-opt f' + v + (set.rpe === v ? ' on' : ''), type: 'button',
+      onclick: () => { set.rpe = v; save(); closeSheet(sh); render(); } }, h('span', { class: 'feel-dot' }), h('span', { class: 'feel-txt' }, h('strong', {}, lab), h('small', {}, why))))),
+    h('div', { class: 'row2' },
+      set.rpe != null ? Btn('Effacer', () => { set.rpe = null; save(); closeSheet(sh); render(); }, 'ghost') : Btn(auto ? 'Passer' : 'Annuler', () => closeSheet(sh), 'ghost'),
+      auto ? Btn('Ne plus demander', () => { db.settings.askFeel = false; save(); closeSheet(sh); toast('Réactivable dans les réglages'); }, 'ghost muted-btn') : null),
+  ]);
 }
 function exerciseMenu(w, idx) {
   const it = w.items[idx];
@@ -376,7 +397,7 @@ function openWorkoutDetail(w) {
     w.items.map((it) => {
       const ex = L.getEx(db, it.exId);
       return h('div', { class: 'card tight' }, h('h3', {}, ex.name),
-        h('p', { class: 'sets-inline' }, it.sets.filter((s) => s.done).map((s) => h('span', { class: 'pill' }, `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` @${s.rpe}` : ''}`))));
+        h('p', { class: 'sets-inline' }, it.sets.filter((s) => s.done).map((s) => h('span', { class: 'pill' }, `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` · ${feelLabel(s.rpe)}` : ''}`))));
     }),
     h('div', { class: 'row2 mt' },
       Btn('Supprimer', async () => { if (await confirmSheet('Supprimer définitivement cette séance ?', 'Supprimer', true)) { db.workouts = db.workouts.filter((x) => x.id !== w.id); save(); closeSheet(sh); render(); } }, 'danger-ghost', 'trash'),
@@ -600,7 +621,7 @@ function openSprintSession(s) {
           Btn(`Lancer la récup (${fmtRest(L.blockRest(b))})`, () => startRest(L.blockRest(b)), 'small ghost', 'timer'));
       }),
       h('div', { class: 'row2' },
-        Field('Ressenti (1–10)', h('select', { class: 'input', onchange: (e) => { s.rpe = e.target.value ? Number(e.target.value) : null; save(); } },
+        Field('Ressenti global (1 = facile, 10 = à fond)', h('select', { class: 'input', onchange: (e) => { s.rpe = e.target.value ? Number(e.target.value) : null; save(); } },
           h('option', { value: '' }, '–'), Array.from({ length: 10 }, (_, i) => h('option', { value: String(i + 1), selected: s.rpe === i + 1 }, String(i + 1))))),
         h('div', { class: 'vol' }, h('span', {}, 'Volume'), h('strong', {}, `${L.sprintVolume(s)} m`))),
       Field('Notes', h('textarea', { class: 'input', rows: 2, maxLength: 1500, value: s.notes, oninput: (e) => { s.notes = e.target.value; save(); } })),
@@ -785,42 +806,76 @@ function exportICS(p) {
   download('rappel-pesee.ics', ics, 'text/calendar');
 }
 
-// =============================================================== Coach IA
+// =============================================================== Le Big (coach IA)
+const bigReady = () => (BIG_PROXY_URL ? !!db.settings.accessCode : !!db.settings.aiKey);
 function Coach(p) {
-  const hasKey = !!db.settings.aiKey;
   const log = db.coachLog.filter((c) => c.pid === p.id);
-  const q = h('textarea', { class: 'input', rows: 3, maxLength: 1000, placeholder: 'Ta question au coach…', value: ui.coachQ, oninput: (e) => { ui.coachQ = e.target.value; } });
+  const q = h('textarea', { class: 'input', rows: 3, maxLength: 1000, placeholder: 'Pose ta question au Big…', value: ui.coachQ, oninput: (e) => { ui.coachQ = e.target.value; } });
+  const ready = bigReady();
   return [
-    PageHead('Coach IA', 'Un LLM analyse tes données et te conseille.'),
+    h('div', { class: 'big-head' }, h('div', { class: 'big-badge' }, 'BIG'),
+      h('div', {}, h('h1', {}, 'Le Big'), h('p', { class: 'muted' }, 'Ton coach. Il connaît toutes tes séances, tes chronos et tes mensurations.'))),
+    ready ? null : SetupCard(),
     h('div', { class: 'card violet-card' },
       h('p', { class: 'label' }, 'Questions rapides'),
       h('div', { class: 'chips wrap' }, C.QUESTIONS.map((x) => h('button', { class: 'chip-btn', type: 'button', onclick: () => { ui.coachQ = x; q.value = x; } }, x))),
       q,
-      h('div', { class: 'row2' },
-        Btn(ui.coachBusy ? 'Analyse en cours…' : 'Analyser', runCoach, 'primary violet', 'sparkles', { disabled: ui.coachBusy }),
-        Btn('Copier le prompt', copyPrompt, 'ghost', 'copy')),
-      !hasKey ? h('p', { class: 'hint' }, 'Gratuit : « Copier le prompt », puis colle-le dans Claude ou ChatGPT. Ou ajoute ta clé API plus bas pour analyser directement ici.') : null),
-    ui.coachAnswer ? h('div', { class: 'card answer' }, h('p', { class: 'label' }, icon('sparkles', 14), ' ', ui.coachAnswer.q), C.renderMarkdown(ui.coachAnswer.a)) : null,
-    log.length > (ui.coachAnswer ? 1 : 0) ? Section('Analyses précédentes', null, h('div', { class: 'list' }, log.slice(ui.coachAnswer ? 1 : 0, 8).map((c) =>
+      Btn(ui.coachBusy ? 'Le Big réfléchit…' : 'Demander au Big', runCoach, 'primary violet wide', 'sparkles', { disabled: ui.coachBusy || !ready }),
+      h('button', { class: 'link small', type: 'button', onclick: copyPrompt }, 'Ou copier la question avec tes données (pour Claude / ChatGPT)')),
+    ui.coachAnswer ? h('div', { class: 'card answer' }, h('p', { class: 'label' }, h('span', { class: 'big-badge sm' }, 'BIG'), ' ', ui.coachAnswer.q), C.renderMarkdown(ui.coachAnswer.a)) : null,
+    log.length > (ui.coachAnswer ? 1 : 0) ? Section('Réponses précédentes', null, h('div', { class: 'list' }, log.slice(ui.coachAnswer ? 1 : 0, 8).map((c) =>
       Row({ ic: 'sparkles', tone: 'violet', title: c.q, sub: fmtDate(c.date), onclick: () => openSheet(fmtDate(c.date), () => [h('p', { class: 'label' }, c.q), C.renderMarkdown(c.a)], { full: true }) })))) : null,
-    h('details', { class: 'card tight' }, h('summary', {}, 'Ce que le coach reçoit (sans ton prénom)'), h('pre', { class: 'ctx' }, C.buildContext(db, p.id))),
-    KeyCard(),
+    h('details', { class: 'card tight' }, h('summary', {}, 'Ce que le Big reçoit (sans ton prénom)'), h('pre', { class: 'ctx' }, C.buildContext(db, p.id))),
+    ready ? h('details', { class: 'card tight' }, h('summary', {}, 'Connexion du Big'), ConnectionInfo()) : null,
   ];
+}
+function SetupCard() {
+  const f = { v: '' };
+  if (BIG_PROXY_URL) {
+    return h('div', { class: 'card key-card' },
+      h('h3', {}, icon('lock', 18), ' Active le Big'),
+      h('p', { class: 'muted small' }, 'Entre le code d’accès qu’on t’a donné (une seule fois, il reste enregistré sur ce téléphone). Ou ouvre directement le lien d’invitation.'),
+      Field('Code d’accès', h('input', { class: 'input', type: 'password', autocomplete: 'off', oninput: (e) => { f.v = e.target.value.trim(); } })),
+      Btn('Valider', () => {
+        if (!/^[A-Za-z0-9_-]{8,100}$/.test(f.v)) return toast('Code invalide (8 caractères minimum)');
+        db.settings.accessCode = f.v; save(); render(); toast('Le Big est connecté 💪');
+      }, 'primary wide violet', 'check'));
+  }
+  return h('div', { class: 'card key-card' },
+    h('h3', {}, icon('info', 18), ' Le Big n’est pas encore branché'),
+    h('p', { class: 'muted small' }, 'Pour que ton pote et toi n’ayez rien à saisir et que ta clé reste secrète, installe le relais gratuit Cloudflare (README, partie « Le Big »), puis colle son adresse dans js/config.js.'),
+    h('details', {}, h('summary', { class: 'small' }, 'Solution de dépannage : clé API sur ce téléphone'),
+      h('div', { class: 'stack' },
+        h('p', { class: 'hint' }, 'La clé reste sur ce téléphone et part uniquement vers api.anthropic.com. À ne jamais mettre dans le code GitHub.'),
+        Field('Clé API', h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…', oninput: (e) => { f.v = e.target.value.trim(); } })),
+        Btn('Enregistrer la clé', () => {
+          if (!/^sk-ant-[\x21-\x7e]{10,290}$/.test(f.v)) return toast('Format de clé invalide (sk-ant-…)');
+          db.settings.aiKey = f.v; save(); render(); toast('Clé enregistrée sur ce téléphone');
+        }, 'primary wide violet', 'check'))));
+}
+function ConnectionInfo() {
+  return h('div', { class: 'stack' },
+    h('p', { class: 'muted small' }, BIG_PROXY_URL ? `Via ton relais sécurisé · code ••••${db.settings.accessCode.slice(-3)}` : `Clé directe ••••${db.settings.aiKey.slice(-4)}`),
+    Field('Modèle', h('select', { class: 'input', onchange: (e) => { db.settings.aiModel = e.target.value; save(); } },
+      [['claude-sonnet-5-5', 'Claude Sonnet 5.5 (recommandé)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (moins cher)'], ['claude-opus-5-5', 'Claude Opus 5.5 (le plus poussé)']]
+        .map(([v, l]) => h('option', { value: v, selected: v === db.settings.aiModel }, l)))),
+    Btn('Déconnecter ce téléphone', () => { db.settings.accessCode = ''; db.settings.aiKey = ''; save(); render(); toast('Le Big est déconnecté'); }, 'danger-ghost wide', 'x'));
 }
 async function runCoach() {
   const q = ui.coachQ.trim();
   if (!q) return toast('Pose une question ou choisis une question rapide');
-  if (!db.settings.aiKey) { toast('Ajoute ta clé API, ou utilise « Copier le prompt »'); document.querySelector('.key-card')?.scrollIntoView({ behavior: 'smooth' }); return; }
+  if (!bigReady()) return toast('Le Big n’est pas encore connecté');
   ui.coachBusy = true; render();
   const p = me();
   try {
-    const a = await C.ask({ key: db.settings.aiKey, model: db.settings.aiModel, ctx: C.buildContext(db, p.id), q, signal: AbortSignal.timeout?.(90000) });
+    const a = await C.ask({ proxy: BIG_PROXY_URL || null, code: db.settings.accessCode, key: db.settings.aiKey, model: db.settings.aiModel,
+      ctx: C.buildContext(db, p.id), q, signal: AbortSignal.timeout?.(90000) });
     ui.coachAnswer = { q, a };
     db.coachLog.unshift({ pid: p.id, date: todayISO(), q, a: a.slice(0, 30000) });
     db.coachLog = db.coachLog.slice(0, 30);
     save();
   } catch (e) {
-    toast(e.name === 'TimeoutError' ? 'Délai dépassé, réessaie.' : e.message || 'Erreur réseau');
+    toast(e.name === 'TimeoutError' ? 'Le Big met trop de temps, réessaie.' : e.message || 'Erreur réseau');
   } finally {
     ui.coachBusy = false;
     if (ui.tab === 'coach') render();
@@ -828,27 +883,9 @@ async function runCoach() {
 }
 async function copyPrompt() {
   const text = C.buildPrompt(C.buildContext(db, me().id), ui.coachQ.trim() || C.QUESTIONS[0]);
-  try { await navigator.clipboard.writeText(text); toast('Prompt copié : colle-le dans Claude ou ChatGPT'); } catch {
+  try { await navigator.clipboard.writeText(text); toast('Copié : colle-le dans Claude ou ChatGPT'); } catch {
     openSheet('Copie le texte', () => [h('textarea', { class: 'input', rows: 14, readOnly: true, value: text, onfocus: (e) => e.target.select() })], { full: true });
   }
-}
-function KeyCard() {
-  const f = { key: '', model: db.settings.aiModel };
-  const has = !!db.settings.aiKey;
-  return h('div', { class: 'card key-card' },
-    h('h3', {}, icon('lock', 18), ' Connexion à Claude (optionnel)'),
-    has ? h('p', { class: 'muted small' }, `Clé enregistrée : ••••${db.settings.aiKey.slice(-4)}${S.isEncrypted() ? ' (chiffrée par ton code)' : ''}`) :
-      h('p', { class: 'muted small' }, 'Crée une clé sur console.anthropic.com (paiement à l’usage, quelques centimes par analyse). Fixe une limite de dépense mensuelle dans la console.'),
-    !has ? Field('Clé API', h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…', oninput: (e) => { f.key = e.target.value.trim(); } })) : null,
-    Field('Modèle', h('select', { class: 'input', onchange: (e) => { f.model = e.target.value; db.settings.aiModel = f.model; save(); } },
-      [['claude-sonnet-5-5', 'Claude Sonnet 5.5 (recommandé)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (moins cher)'], ['claude-opus-5-5', 'Claude Opus 5.5 (le plus poussé)']]
-        .map(([v, l]) => h('option', { value: v, selected: v === f.model }, l)))),
-    has ? Btn('Supprimer la clé', () => { db.settings.aiKey = ''; save(); render(); toast('Clé supprimée'); }, 'danger-ghost wide', 'trash')
-      : Btn('Enregistrer la clé', () => {
-        if (!/^sk-ant-[\x21-\x7e]{10,290}$/.test(f.key)) return toast('Format de clé invalide (sk-ant-…)');
-        db.settings.aiKey = f.key; save(); render(); toast('Clé enregistrée sur ce téléphone');
-      }, 'primary wide violet', 'check'),
-    h('p', { class: 'hint' }, 'La clé reste sur ce téléphone et n’est envoyée qu’à api.anthropic.com. Active le verrouillage par code (réglages) pour qu’elle soit chiffrée. Chacun utilise sa propre clé : ne la partage pas.'));
 }
 
 // =============================================================== Profil & réglages
@@ -894,7 +931,7 @@ function openProfileForm(p) {
 function renderOnboarding() {
   const f = newProfileDraft();
   const draw = () => root.replaceChildren(h('div', { class: 'onboard' },
-    h('div', { class: 'ob-hero' }, Logo(72), h('h1', {}, APP_NAME), h('p', { class: 'muted' }, 'Muscu & sprint · surcharge progressive · coach IA')),
+    h('div', { class: 'ob-hero' }, Logo(72), h('h1', {}, APP_NAME), h('p', { class: 'muted' }, 'Muscu & sprint · surcharge progressive · le Big, ton coach IA')),
     h('div', { class: 'card' }, (f._r = draw, ProfileFields(f, true)),
       Btn('C’est parti', () => { if (!validProfile(f)) return; createProfile(f); render(); }, 'primary wide lime', 'right')),
     h('p', { class: 'hint center' }, icon('shield', 14), ' Tes données restent sur ce téléphone. Aucun compte, aucun serveur.'),
@@ -914,7 +951,10 @@ function openSettings() {
       'Notification' in window ? Btn(Notification.permission === 'granted' ? 'Notifications activées ✓' : 'Activer les notifications (fin de repos)', async () => {
         try { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Notifications activées' : 'Notifications refusées'); } catch { toast('Non supporté ici'); }
         sh.refresh();
-      }, 'ghost wide', 'bell', { disabled: Notification.permission === 'granted' }) : null),
+      }, 'ghost wide', 'bell', { disabled: Notification.permission === 'granted' }) : null,
+      h('div', { class: 'toggle-row card tight' }, h('div', {}, h('h3', {}, 'Demander le ressenti'), h('p', { class: 'muted small' }, 'Après chaque série validée')),
+        h('button', { class: 'switch' + (db.settings.askFeel ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(db.settings.askFeel), 'aria-label': 'Demander le ressenti',
+          onclick: () => { db.settings.askFeel = !db.settings.askFeel; save(); sh.refresh(); } }, h('span', {})))),
     Section('Sécurité', null,
       h('div', { class: 'toggle-row card tight' }, h('div', {}, h('h3', {}, 'Verrouillage par code'), h('p', { class: 'muted small' }, S.isEncrypted() ? 'Actif : données chiffrées (AES-256)' : 'Chiffre toutes tes données sur le téléphone')),
         h('button', { class: 'switch' + (S.isEncrypted() ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(S.isEncrypted()), 'aria-label': 'Verrouillage par code', onclick: () => toggleLock(sh) }, h('span', {}))),
@@ -962,6 +1002,7 @@ function toggleLock(sh) {
 function exportData() {
   const copy = JSON.parse(JSON.stringify(db));
   copy.settings.aiKey = '';
+  copy.settings.accessCode = '';
   download(`fonte-foulee-sauvegarde-${todayISO()}.json`, JSON.stringify(copy, null, 1), 'application/json');
   toast('Sauvegarde exportée');
 }
@@ -976,6 +1017,7 @@ function importData() {
     if (!data.profiles.length) return toast('Aucun profil dans ce fichier');
     if (db && db.profiles.length && !(await confirmSheet(`Remplacer les données actuelles par cette sauvegarde (${data.profiles.map((p) => p.name).join(', ')}) ?`, 'Remplacer', true))) return;
     data.settings.aiKey = db?.settings.aiKey || '';
+    data.settings.accessCode = db?.settings.accessCode || '';
     db = data;
     await S.replace(db);
     closeAllSheets(); render(); toast('Sauvegarde restaurée');
@@ -1005,7 +1047,15 @@ function renderLock() {
     } }, 'Code oublié ?')));
   setTimeout(() => input.focus(), 100);
 }
+let pendingCode = null;
+function readInvite() {
+  const m = location.hash.match(/^#acces=([A-Za-z0-9_-]{8,100})$/);
+  if (!m) return;
+  pendingCode = m[1];
+  history.replaceState(null, '', location.pathname + location.search); // retire le code de l'adresse
+}
 function start() {
+  if (pendingCode) { db.settings.accessCode = pendingCode; pendingCode = null; save(); setTimeout(() => toast('Le Big est connecté 💪'), 600); }
   ui.tab = location.hash.slice(1) || 'home';
   if (!TABS.some((t) => t[0] === ui.tab)) ui.tab = 'home';
   render();
@@ -1016,6 +1066,7 @@ function boot() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => { /* aperçu hors GitHub Pages */ });
   }
+  readInvite();
   if (!S.storageOK()) {
     root.replaceChildren(h('div', { class: 'lock-screen' }, Logo(64), h('h1', {}, APP_NAME),
       h('p', { class: 'muted' }, 'Le stockage local est bloqué (navigation privée ?). Ouvre l’appli dans un onglet normal pour enregistrer tes données.')));

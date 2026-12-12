@@ -10,7 +10,7 @@ const st = () => { try { return window.localStorage; } catch { return null; } };
 export const defaultDb = () => ({
   v: 1, profiles: [], active: null, weights: [], measures: [], customEx: [], exPrefs: {},
   workouts: [], activeWorkout: null, sprints: [], coachLog: [],
-  settings: { rest: 90, aiKey: '', aiModel: 'claude-sonnet-5-5' },
+  settings: { rest: 90, aiKey: '', accessCode: '', aiModel: 'claude-sonnet-5-5', askFeel: true },
 });
 
 export function storageOK() {
@@ -178,6 +178,8 @@ export function sanitize(o) {
   d.settings = {
     rest: int(s.rest, 15, 600) ?? 90,
     aiKey: typeof s.aiKey === 'string' && /^[\x21-\x7e]{0,300}$/.test(s.aiKey) ? s.aiKey : '',
+    accessCode: typeof s.accessCode === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(s.accessCode) ? s.accessCode : '',
+    askFeel: s.askFeel !== false,
     aiModel: typeof s.aiModel === 'string' && /^[a-z0-9.-]{1,60}$/.test(s.aiModel) ? s.aiModel : 'claude-sonnet-5-5',
   };
   if (!d.profiles.some((p) => p.id === d.active)) d.active = d.profiles[0]?.id || null;
