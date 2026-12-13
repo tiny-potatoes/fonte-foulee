@@ -5,9 +5,10 @@ import * as L from './logic.js';
 import * as C from './coach.js';
 import { lineChart } from './charts.js';
 import { BIG_PROXY_URL } from './config.js';
+import * as Y from './sync.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const root = document.getElementById('app');
 let db = null;
 const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
@@ -19,7 +20,8 @@ const me = () => db.profiles.find((p) => p.id === db.active) || db.profiles[0];
 const mine = (list) => list.filter((x) => x.pid === me().id);
 const byDate = (a, b) => a.date.localeCompare(b.date);
 const byDateDesc = (a, b) => b.date.localeCompare(a.date) || (b.start || 0) - (a.start || 0);
-const save = () => S.save();
+let syncTimer = 0, syncBusy = false, syncErr = '', syncChecked = false, lastCheck = 0;
+const save = () => { if (db) db.meta.updatedAt = Date.now(); S.save(); scheduleSync(); };
 
 // =============================================================== Composants
 const PageHead = (title, sub, action) => h('div', { class: 'page-head' },
@@ -41,7 +43,7 @@ const Stat = ({ label, value, unit, sub, tone, onclick, ic }) => h(onclick ? 'bu
   h('span', { class: 'stat-label' }, ic ? icon(ic, 15) : null, label),
   h('span', { class: 'stat-value' }, value, unit ? h('small', {}, unit) : null),
   sub ? h('span', { class: 'stat-sub' }, sub) : null);
-const numInput = (value, oninput, extra = {}) => h('input', { class: 'input', inputMode: 'decimal', value: value ?? '', oninput, autocomplete: 'off', ...extra });
+const numInput = (value, oninput, extra = {}) => h('input', { class: 'input', inputMode: 'decimal', value: typeof value === 'number' ? String(value).replace('.', ',') : value ?? '', oninput, autocomplete: 'off', ...extra });
 function Row({ ic, tone, title, sub, right, onclick }) {
   return h('button', { class: 'row', onclick, type: 'button' },
     h('span', { class: 'row-ic ' + (tone || '') }, icon(ic, 20)),
@@ -205,7 +207,7 @@ function Home(p) {
     reminderDue(p) ? h('button', { class: 'banner blue', onclick: openWeigh }, icon('bell'),
       h('span', {}, h('strong', {}, 'Jour de pesée'), h('small', {}, 'Poids + tour de taille, le matin à jeun.')), h('span', { class: 'banner-cta' }, 'Go')) : null,
     h('div', { class: 'grid2' },
-      Stat({ label: 'Poids', ic: 'scale', value: last ? fmt(last.kg) : '–', unit: 'kg', sub: delta != null ? `${fmtSigned(delta)} kg sur 30 j` : 'Pas encore de pesée', tone: 'blue', onclick: () => { ui.corpsSub = 'poids'; go('corps'); } }),
+      Stat({ label: 'Poids', ic: 'scale', value: last ? fmt(last.kg) : '–', unit: 'kg', sub: delta != null ? `${fmtSigned(delta)} kg sur 30 j` : last ? (ws.length === 1 ? '1re pesée ✓ · tendance bientôt' : 'Pèse-toi pour voir la tendance') : 'Pas encore de pesée', tone: 'blue', onclick: () => { ui.corpsSub = 'poids'; go('corps'); } }),
       Stat({ label: 'IMC', ic: 'user', value: b ? fmt(b) : '–', sub: b ? L.bmiCat(b).label : 'Renseigne taille + poids', tone: 'blue', onclick: () => go('corps') }),
       Stat({ label: 'Cette semaine', ic: 'flame', value: String(nM + nS), unit: nM + nS > 1 ? 'séances' : 'séance', sub: `${nM} muscu · ${nS} sprint`, tone: 'lime', onclick: () => go('muscu') }),
       Stat({ label: 'Prochain sprint', ic: 'bolt', value: next ? relDay(next.date) : '–', sub: next ? L.SPRINT_TYPES[next.type].label : 'Rien de prévu', tone: 'orange', onclick: () => (next ? openSprintSession(next) : go('sprint')) })),
@@ -213,6 +215,7 @@ function Home(p) {
       h('button', { class: 'quick-btn lime', onclick: startWorkoutFlow }, icon('dumbbell', 26), h('span', {}, active ? 'Reprendre la séance' : 'Séance muscu')),
       h('button', { class: 'quick-btn orange', onclick: () => openSprintEditor() }, icon('bolt', 26), h('span', {}, 'Planifier un sprint')),
       h('button', { class: 'quick-btn blue', onclick: openWeigh }, icon('scale', 26), h('span', {}, 'Me peser'))),
+    LastDebrief(),
     Section('Activité récente', null, Recent()),
   ];
 }
@@ -234,6 +237,7 @@ function Muscu(p) {
   return [
     PageHead('Musculation', 'Surcharge progressive automatique.'),
     Btn('Démarrer une séance', startWorkoutFlow, 'primary wide lime', 'play'),
+    LastDebrief(),
     Seg([['hist', 'Historique'], ['ex', 'Exercices'], ['pr', 'Records']], sub, (v) => { ui.muscuSub = v; render(); }),
     sub === 'hist' ? WorkoutHistory() : sub === 'ex' ? ExerciseList(p) : Records(p),
   ];
@@ -262,7 +266,18 @@ function startWorkoutFlow() {
       sub: `${fmtDate(w.date)} · ${w.items.map((i) => L.getEx(db, i.exId).name).join(', ')}`, onclick: () => createWorkout(w) }))),
   ]);
 }
+function bigPlanFor(pid, exId) {
+  const H = L.exHistory(db, pid, exId);
+  const bp = H.length && db.bigPlans.find((b) => b.pid === pid && b.exId === exId);
+  return bp && bp.wid === H[0].wid ? bp : null; // seulement s'il a été fait après ta DERNIÈRE séance de cet exo
+}
+const planTarget = (sets) => {
+  const kgs = [...new Set(sets.map((s) => s.kg))];
+  return kgs.length === 1 ? `${sets.length} × ${sets.map((s) => s.reps).join('/')} @ ${fmt(kgs[0], 2)} kg` : sets.map((s) => `${fmt(s.kg, 2)}×${s.reps}`).join(' · ');
+};
 function planSets(pid, exId, n = 3) {
+  const bp = bigPlanFor(pid, exId);
+  if (bp) return bp.sets.map((s) => ({ kg: s.kg, reps: s.reps, rpe: null, done: false }));
   const sg = L.suggest(db, pid, exId);
   if (sg.plan) return sg.plan.map((s) => ({ kg: s.kg, reps: s.reps, rpe: null, done: false }));
   return Array.from({ length: n }, () => ({ kg: null, reps: null, rpe: null, done: false }));
@@ -294,21 +309,25 @@ function ExerciseCard(p, w, it, idx) {
   const doneN = it.sets.filter((s) => s.done).length;
   return h('article', { class: 'card ex-card' + (doneN && doneN === it.sets.length ? ' complete' : '') },
     h('div', { class: 'ex-head' },
-      h('div', {}, h('h3', {}, ex.name), h('p', { class: 'muted small' }, `${ex.muscle} · ${L.EQUIP[ex.equip]} · ${ex.repMin}–${ex.repMax} reps`)),
+      h('div', {}, h('h3', {}, ex.name), h('p', { class: 'muted small' }, `${ex.muscle} · ${L.LOADS[ex.load]} · ${ex.repMin}–${ex.repMax} reps`)),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Options de l’exercice', onclick: () => exerciseMenu(w, idx) }, icon('dots'))),
-    Suggestion(sg, H[0]),
+    (() => {
+      const bp = bigPlanFor(p.id, it.exId);
+      return bp ? Suggestion({ kind: 'big', title: 'Plan du Big', target: planTarget(bp.sets), why: bp.note || 'Préparé par le Big à la fin de ta dernière séance.', algo: sg }, H[0]) : Suggestion(sg, H[0]);
+    })(),
     h('div', { class: 'sets' },
-      h('div', { class: 'set-row head' }, h('span', {}, 'Série'), h('span', {}, ex.equip === 'pdc' ? 'Lest kg' : 'kg'), h('span', {}, 'Reps'), h('span', {}, 'Ressenti'), h('span', {})),
+      h('div', { class: 'set-row head' }, h('span', {}, 'Série'), h('span', {}, L.loadShort(ex.load)), h('span', {}, 'Reps'), h('span', {}, 'Ressenti'), h('span', {})),
       it.sets.map((s, si) => SetRow(ex, it, s, si, best))),
     h('div', { class: 'ex-actions' },
       Btn('Série', () => { const pr = it.sets.at(-1); it.sets.push({ kg: pr?.kg ?? null, reps: pr?.reps ?? null, rpe: null, done: false }); save(); render(); }, 'small ghost', 'plus'),
       it.sets.length > 1 ? Btn('Retirer', () => { it.sets.pop(); save(); render(); }, 'small ghost muted-btn') : null));
 }
 function Suggestion(sg, last) {
-  const ic = { up: 'up', deload: 'down', new: 'flag', hold: 'shield', reps: 'plus' }[sg.kind];
+  const ic = { up: 'up', deload: 'down', new: 'flag', hold: 'shield', reps: 'plus', big: 'sparkles' }[sg.kind];
   return h('div', { class: 'sugg sugg-' + sg.kind },
     h('div', { class: 'sugg-top' }, h('span', { class: 'sugg-chip' }, icon(ic, 14), sg.title), h('strong', {}, sg.target)),
     h('p', {}, sg.why),
+    sg.algo ? h('p', { class: 'sugg-last' }, `Algorithme seul : ${sg.algo.title} · ${sg.algo.target}`) : null,
     last ? h('p', { class: 'sugg-last' }, `Dernière fois (${fmtDate(last.date)}) : `, last.sets.map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}`).join(' · ')) : null);
 }
 function SetRow(ex, it, s, si, best) {
@@ -380,7 +399,9 @@ async function finishWorkout() {
   db.activeWorkout = null; rest = null;
   save(); render();
   const sets = items.reduce((a, it) => a + it.sets.length, 0);
-  openSheet('Séance terminée 🔥', () => [
+  scheduleSync(2000);
+  if (bigReady()) runDebrief(done);
+  summarySheet = openSheet('Séance terminée 🔥', () => [
     h('div', { class: 'grid3' },
       Stat({ label: 'Durée', value: fmtDur((done.end - done.start) / 1000), tone: 'lime' }),
       Stat({ label: 'Volume', value: fmt(workoutVolume(done) / 1000, 2), unit: 't', tone: 'lime' }),
@@ -388,8 +409,55 @@ async function finishWorkout() {
     prs.length ? Section('Nouveaux records', null, h('div', { class: 'list' }, prs.map((r) =>
       h('div', { class: 'pr-row' }, icon('trophy', 18), h('span', {}, r.name), h('strong', {}, `${fmt(r.now)} kg`), h('small', {}, `${fmtSigned(r.d)} kg`))))) :
       h('p', { class: 'muted center' }, 'Régularité = progression. La prochaine séance tiendra compte de celle-ci.'),
+    bigReady() ? DebriefCard(done, true) : null,
     Btn('Fermer', () => closeSheet(), 'primary wide lime'),
-  ]);
+  ], { onClose: () => { summarySheet = null; } });
+}
+// ---------- Bilan du Big ----------
+let summarySheet = null;
+const debriefState = {}; // wid -> { status: 'loading' | 'error', err }
+function refreshDebrief() { summarySheet?.refresh(); if (ui.tab === 'home' || (ui.tab === 'muscu' && !db.activeWorkout)) render(); }
+function LastDebrief() {
+  const lastW = mine(db.workouts).sort(byDateDesc)[0];
+  return lastW && (bigReady() || db.debriefs.some((d) => d.wid === lastW.id)) ? DebriefCard(lastW) : null;
+}
+async function runDebrief(w) {
+  if (!bigReady() || debriefState[w.id]?.status === 'loading') return;
+  debriefState[w.id] = { status: 'loading' };
+  refreshDebrief();
+  try {
+    const a = await C.ask({ proxy: BIG_PROXY_URL || null, code: db.settings.accessCode, key: db.settings.aiKey, model: db.settings.aiModel,
+      ctx: C.buildContext(db, w.pid), q: C.debriefQuestion(db, w), signal: AbortSignal.timeout?.(90000) });
+    const { md, plans } = C.parseDebrief(a, db, w);
+    db.debriefs = [{ pid: w.pid, wid: w.id, date: todayISO(), a: md.slice(0, 20000) }, ...db.debriefs.filter((d) => d.wid !== w.id)].slice(0, 30);
+    for (const pl of plans) {
+      db.bigPlans = db.bigPlans.filter((b) => !(b.pid === w.pid && b.exId === pl.exId));
+      db.bigPlans.push({ pid: w.pid, exId: pl.exId, wid: w.id, date: todayISO(), sets: pl.sets, note: pl.note });
+    }
+    delete debriefState[w.id];
+    save(); scheduleSync(2000);
+  } catch (e) {
+    debriefState[w.id] = { status: 'error', err: e.name === 'TimeoutError' ? 'Le Big met trop de temps.' : e.message || 'Erreur réseau' };
+  }
+  refreshDebrief();
+}
+function DebriefCard(w, full = false) {
+  const d = db.debriefs.find((x) => x.wid === w.id);
+  const st = debriefState[w.id];
+  const plans = w.items.map((it) => ({ it, bp: db.bigPlans.find((b) => b.wid === w.id && b.exId === it.exId && b.pid === w.pid) })).filter((x) => x.bp);
+  const md = d ? C.renderMarkdown(d.a) : null;
+  if (md && !full) md.classList.add('clamp');
+  return h('div', { class: 'card big-card' },
+    h('div', { class: 'big-card-head' }, h('span', { class: 'big-badge sm' }, 'BIG'),
+      h('div', {}, h('strong', {}, 'Bilan · ' + (w.name || 'Séance')), h('p', { class: 'muted small' }, relDay(w.date) + (plans.length ? ' · prochaine séance prête' : '')))),
+    st?.status === 'loading' ? h('p', { class: 'big-loading' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Le Big analyse ta séance…') : null,
+    st?.status === 'error' ? [h('p', { class: 'warn' }, icon('info', 16), ' ', st.err), Btn('Réessayer', () => runDebrief(w), 'ghost wide', 'sparkles')] : null,
+    md,
+    md && !full ? h('button', { class: 'link small', type: 'button', onclick: () => openSheet('Bilan du Big', () => [DebriefCard(w, true)], { full: true }) }, 'Lire tout le bilan') : null,
+    !d && !st ? (bigReady() ? Btn('Demander le bilan au Big', () => runDebrief(w), 'ghost wide', 'sparkles') : h('p', { class: 'hint' }, 'Connecte le Big pour recevoir un bilan après chaque séance.')) : null,
+    plans.length ? h('div', { class: 'next-plan' }, h('p', { class: 'label' }, icon('flag', 13), ' Prochaine séance'),
+      plans.map(({ it, bp }) => h('div', { class: 'np-row' }, h('span', {}, L.getEx(db, it.exId).name), h('strong', {}, planTarget(bp.sets))))) : null,
+    plans.length && !full && !db.activeWorkout ? Btn('Lancer la prochaine séance', () => createWorkout(w), 'primary violet wide', 'play') : null);
 }
 function openWorkoutDetail(w) {
   const sh = openSheet(w.name || 'Séance', () => [
@@ -452,7 +520,7 @@ function openExercisePicker(onPick) {
   fill();
 }
 function openCustomExercise(name = '', onCreated) {
-  const e = { name, muscle: 'Pectoraux', equip: 'machine', repMin: 8, repMax: 12, inc: 2.5 };
+  const e = { name, muscle: 'Pectoraux', equip: 'machine', repMin: 8, repMax: 12, inc: 2.5, load: null };
   const sh = openSheet('Nouvel exercice', () => [
     Field('Nom', h('input', { class: 'input', value: e.name, maxLength: 60, oninput: (ev) => { e.name = ev.target.value; } })),
     h('div', { class: 'row2' },
@@ -462,16 +530,24 @@ function openCustomExercise(name = '', onCreated) {
     Btn('Créer', () => {
       const n = e.name.trim();
       if (!n) return toast('Donne un nom à l’exercice');
-      const ex = { id: 'c-' + uid(), name: n.slice(0, 60), muscle: e.muscle, equip: e.equip, custom: true, ...cleanProg(e) };
+      const ex = { id: 'c-' + uid(), name: n.slice(0, 60), muscle: e.muscle, equip: e.equip, custom: true, ...cleanProg({ ...e, load: e.load || L.defaultLoad(e.equip) }) };
       db.customEx.push(ex); save(); closeSheet(sh);
       onCreated ? onCreated(ex.id) : render();
       toast('Exercice créé');
     }, 'primary wide lime'),
   ]);
 }
-const cleanProg = (e) => { const repMin = Math.min(50, Math.max(1, Math.round(e.repMin) || 8)); return { repMin, repMax: Math.max(repMin, Math.min(100, Math.round(e.repMax) || 12)), inc: Math.min(50, Math.max(0, e.inc ?? 2.5)) }; };
+const cleanProg = (e) => {
+  const repMin = Math.min(50, Math.max(1, Math.round(e.repMin) || 8));
+  const r = { repMin, repMax: Math.max(repMin, Math.min(100, Math.round(e.repMax) || 12)), inc: Math.min(50, Math.max(0, e.inc ?? 2.5)) };
+  if (L.LOADS[e.load]) r.load = e.load;
+  return r;
+};
 function ProgFields(e) {
-  return [h('div', { class: 'row3' },
+  return [Field('Charge saisie', h('select', { class: 'input', onchange: (ev) => { e.load = ev.target.value; } },
+    Object.entries(L.LOADS).map(([k, v]) => h('option', { value: k, selected: k === (e.load || L.defaultLoad(e.equip)) }, v))),
+  'Ex. presse unilatérale : « Par bras ». Le Big et les calculs en tiennent compte.'),
+  h('div', { class: 'row3' },
     Field('Reps min', numInput(e.repMin, (ev) => { e.repMin = parseNum(ev.target.value); })),
     Field('Reps max', numInput(e.repMax, (ev) => { e.repMax = parseNum(ev.target.value); })),
     Field('Incrément kg', numInput(e.inc, (ev) => { e.inc = parseNum(ev.target.value); }))),
@@ -481,7 +557,7 @@ function openExerciseDetail(exId) {
   const p = me();
   const ex = L.getEx(db, exId);
   const H = L.exHistory(db, p.id, exId);
-  const e = { repMin: ex.repMin, repMax: ex.repMax, inc: ex.inc };
+  const e = { repMin: ex.repMin, repMax: ex.repMax, inc: ex.inc, load: ex.load, equip: ex.equip };
   const sg = L.suggest(db, p.id, exId);
   const sh = openSheet(ex.name, () => [
     Suggestion(sg, H[0]),
@@ -671,11 +747,11 @@ function Corps(p) {
       h('p', { class: 'hint' }, 'L’IMC ne distingue pas muscle et graisse : en muscu, suis surtout ton tour de taille et le ratio taille/hauteur.')),
     h('div', { class: 'grid2' },
       Stat({ label: 'Poids de forme', value: rng ? `${fmt(rng[0], 0)}–${fmt(rng[1], 0)}` : '–', unit: 'kg', sub: 'IMC 18,5 – 25', tone: 'blue' }),
-      Stat({ label: 'Taille / hauteur', value: whtr ? fmt(whtr, 2) : '–', sub: whtr ? (whtr < 0.5 ? 'Bon (< 0,5)' : 'À surveiller (≥ 0,5)') : 'Mesure ton tour de taille', tone: whtr && whtr >= 0.5 ? 'yellow' : 'blue' }),
+      Stat({ label: 'WHtR (taille/hauteur)', value: whtr ? fmt(whtr, 2) : '–', sub: whtr ? (whtr < 0.5 ? 'Bon (< 0,5)' : 'À surveiller (≥ 0,5)') : 'Mesure ton tour de taille', tone: whtr && whtr >= 0.5 ? 'yellow' : 'blue' }),
       Stat({ label: 'Métabolisme de base', value: bm ? fmt(bm, 0) : '–', unit: 'kcal', sub: 'Mifflin-St Jeor', tone: 'blue' }),
       Stat({ label: 'Dépense estimée', value: bm ? fmt(bm * p.activity, 0) : '–', unit: 'kcal/j', sub: 'Selon ton activité', tone: 'blue' })),
     Seg([['poids', 'Poids'], ['mens', 'Mensurations'], ['rappels', 'Rappels']], ui.corpsSub, (v) => { ui.corpsSub = v; render(); }),
-    ui.corpsSub === 'poids' ? WeightPanel(ws) : ui.corpsSub === 'mens' ? MeasurePanel(ms) : ReminderPanel(p),
+    ui.corpsSub === 'poids' ? WeightPanel(ws) : ui.corpsSub === 'mens' ? MeasurePanel(ms, p) : ReminderPanel(p),
   ];
 }
 function WeightPanel(ws) {
@@ -734,13 +810,28 @@ function addMeasure(date, vals) {
   for (const [k] of L.MEASURES) if (vals[k] != null) m[k] = vals[k];
   save();
 }
-function MeasurePanel(ms) {
+function IndicesCard(p, ms) {
+  const now = L.bodyIndices(L.latestMeasures(ms), p.height, p.sex);
+  const then = L.bodyIndices(L.firstMeasures(ms), p.height, p.sex);
+  return Section('Indices', null, h('div', { class: 'indices' }, now.map((x, i) => {
+    const t = then[i];
+    const d = x.v != null && t.v != null && Math.abs(x.v - t.v) >= 0.005 ? x.v - t.v : null;
+    return h('div', { class: 'card tight index' },
+      h('div', { class: 'idx-top' }, h('div', {}, h('h3', {}, x.name), h('p', { class: 'muted small' }, x.full)),
+        x.status ? h('span', { class: 'tag ' + x.status[1] }, x.status[0]) : null),
+      h('p', { class: 'idx-val' }, x.v != null ? fmt(x.v, 2) : '–', d != null ? h('small', { class: 'delta' }, ` ${fmtSigned(d, 2)} depuis le début`) : null),
+      x.v == null ? h('p', { class: 'idx-need' }, icon('ruler', 14), ` Il manque : ${x.need}.`) : null,
+      h('p', { class: 'hint' }, x.meaning));
+  })));
+}
+function MeasurePanel(ms, p) {
   const k = ui.mKey;
   const lab = L.MEASURES.find((x) => x[0] === k)[1];
   const v = ms.filter((m) => m[k] != null);
   const lastAny = ms.at(-1);
   return [
     Btn('Ajouter des mensurations', openMeasureForm, 'primary wide blue', 'ruler'),
+    IndicesCard(p, ms),
     Chips(L.MEASURES, k, (x) => { ui.mKey = x; render(); }, 'scroll'),
     h('div', { class: 'card tight' }, h('p', { class: 'label' }, `${lab} (cm)`),
       lineChart({ series: [{ points: v.map((m) => ({ date: m.date, v: m[k] })), color: '#4cc9f0', area: true, dots: true }] })),
@@ -763,7 +854,7 @@ function openMeasureForm() {
   const sh = openSheet('Mensurations', () => [
     Field('Date', h('input', { class: 'input', type: 'date', value: f.date, onchange: (e) => { f.date = e.target.value || todayISO(); } })),
     h('div', { class: 'row2 wrap' }, L.MEASURES.map(([k, l]) => Field(`${l} (cm)`, numInput('', (e) => { f[k] = parseNum(e.target.value); }, { placeholder: '–' })))),
-    h('p', { class: 'hint' }, 'Mètre ruban souple, muscle relâché (bras : contracté si tu préfères, mais toujours pareil).'),
+    h('p', { class: 'hint' }, 'Mètre ruban souple, le matin, toujours au même endroit. Taille : au nombril, ventre relâché. Hanches : au plus large des fesses. Épaules : tour complet au plus large, bras le long du corps. Bras : contracté ou relâché, mais toujours pareil.'),
     Btn('Enregistrer', () => {
       const vals = {};
       for (const [k] of L.MEASURES) if (f[k] != null) { if (f[k] < 5 || f[k] > 300) return toast('Valeur invalide'); vals[k] = f[k]; }
@@ -838,7 +929,7 @@ function SetupCard() {
       Field('Code d’accès', h('input', { class: 'input', type: 'password', autocomplete: 'off', oninput: (e) => { f.v = e.target.value.trim(); } })),
       Btn('Valider', () => {
         if (!/^[A-Za-z0-9_-]{8,100}$/.test(f.v)) return toast('Code invalide (8 caractères minimum)');
-        db.settings.accessCode = f.v; save(); render(); toast('Le Big est connecté 💪');
+        db.settings.accessCode = f.v; S.save(); render(); toast('Le Big est connecté 💪'); syncChecked = false; checkSync();
       }, 'primary wide violet', 'check'));
   }
   return h('div', { class: 'card key-card' },
@@ -859,7 +950,7 @@ function ConnectionInfo() {
     Field('Modèle', h('select', { class: 'input', onchange: (e) => { db.settings.aiModel = e.target.value; save(); } },
       [['claude-sonnet-5-5', 'Claude Sonnet 5.5 (recommandé)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (moins cher)'], ['claude-opus-5-5', 'Claude Opus 5.5 (le plus poussé)']]
         .map(([v, l]) => h('option', { value: v, selected: v === db.settings.aiModel }, l)))),
-    Btn('Déconnecter ce téléphone', () => { db.settings.accessCode = ''; db.settings.aiKey = ''; save(); render(); toast('Le Big est déconnecté'); }, 'danger-ghost wide', 'x'));
+    Btn('Déconnecter ce téléphone', () => { db.settings.accessCode = ''; db.settings.aiKey = ''; syncChecked = false; S.save(); render(); toast('Le Big est déconnecté'); }, 'danger-ghost wide', 'x'));
 }
 async function runCoach() {
   const q = ui.coachQ.trim();
@@ -939,7 +1030,7 @@ function renderOnboarding() {
   draw();
 }
 function openSettings() {
-  const sh = openSheet('Réglages', () => [
+  openSheet('Réglages', (sh) => [
     Section('Profils', Btn('Ajouter', () => openProfileForm(null), 'ghost small', 'plus'), h('div', { class: 'list' }, db.profiles.map((p) =>
       h('div', { class: 'profile-row' + (p.id === db.active ? ' on' : '') },
         h('button', { class: 'pr-main', type: 'button', onclick: () => { db.active = p.id; save(); closeSheet(sh); render(); toast(`Profil : ${p.name}`); } },
@@ -963,12 +1054,85 @@ function openSettings() {
         'Politique de sécurité stricte (CSP) : aucun script externe, aucune connexion sauf vers l’API Claude si tu l’utilises.',
         'Aucune donnée n’est interprétée comme du code (protection XSS) et les imports sont validés champ par champ.',
       ].map((t) => h('p', {}, icon('shield', 15), t)))),
-    Section('Données', null, h('div', { class: 'row2' }, Btn('Exporter', exportData, 'ghost', 'download'), Btn('Importer', importData, 'ghost', 'upload')),
-      h('p', { class: 'hint' }, 'Sauvegarde régulièrement : si tu effaces les données de ton navigateur, elles sont perdues. La clé API n’est jamais exportée.'),
-      Btn('Tout effacer', async () => { if (await confirmSheet('Effacer TOUTES les données de ce téléphone ? Action irréversible.', 'Tout effacer', true)) { db = S.wipe(); closeAllSheets(); render(); } }, 'danger-ghost wide', 'trash')),
+    Section('Sauvegarde', null, SyncCard(sh),
+      h('p', { class: 'label mt' }, 'Fichier de sauvegarde'),
+      h('div', { class: 'row2' }, Btn('Exporter', exportData, 'ghost', 'download'), Btn('Importer', importData, 'ghost', 'upload')),
+      h('p', { class: 'hint' }, 'Exporter crée un fichier .json (iPhone : enregistre-le dans Fichiers / iCloud Drive). Importer le restaure sur n’importe quel téléphone. Les codes et clés ne sont jamais exportés.'),
+      Btn('Tout effacer', async () => { if (await confirmSheet('Effacer TOUTES les données de ce téléphone ? Action irréversible.', 'Tout effacer', true)) { db = S.wipe(); syncChecked = false; closeAllSheets(); render(); } }, 'danger-ghost wide', 'trash')),
     h('p', { class: 'hint center' }, `${APP_NAME} · v${VERSION}`),
   ], { full: true });
 }
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
+const personalLink = () => `${location.origin}${location.pathname}#acces=${db.settings.accessCode}`;
+function SyncCard(sh) {
+  if (!Y.syncAvailable(db)) {
+    return h('div', { class: 'card tight' }, h('h3', {}, icon('upload', 18), ' Sauvegarde cloud'),
+      h('p', { class: 'muted small' }, BIG_PROXY_URL ? 'Connecte le Big (onglet Le Big) avec ton code : la sauvegarde cloud s’active toute seule.' : 'Disponible une fois le relais du Big installé (voir README).'));
+  }
+  const dirty = db.meta.updatedAt > db.meta.syncedAt;
+  return h('div', { class: 'card tight' },
+    h('div', { class: 'toggle-row' }, h('div', {}, h('h3', {}, icon('upload', 18), ' Sauvegarde cloud'),
+      h('p', { class: 'muted small' }, syncErr ? syncErr : syncBusy ? 'Synchronisation…' : db.meta.syncedAt ? `Dernière sauvegarde ${ago(db.meta.syncedAt)}${dirty ? ' · modifs en attente' : ''}` : 'Pas encore sauvegardé')),
+      h('span', { class: 'tag ' + (syncErr ? 'red' : dirty ? 'yellow' : 'green') }, syncErr ? 'Erreur' : dirty ? 'En attente' : 'À jour')),
+    h('p', { class: 'hint' }, 'Automatique et chiffrée sur ton téléphone avant l’envoi. Ouvre ton lien perso sur n’importe quel téléphone ou navigateur : tes stats reviennent.'),
+    h('div', { class: 'row2' },
+      Btn('Sauvegarder', async () => { await syncNow(true); sh.refresh(); }, 'ghost small', 'upload'),
+      Btn('Récupérer', async () => {
+        if (!(await confirmSheet('Remplacer les données de ce téléphone par la sauvegarde cloud ?', 'Remplacer', true))) return;
+        try { const r = await Y.pull(db.settings.accessCode); if (!r) return toast('Aucune sauvegarde dans le cloud'); applyRemote(r); toast('Données récupérées ☁️'); } catch (e) { toast(e.message); }
+        sh.refresh();
+      }, 'ghost small', 'download')),
+    Btn('Copier mon lien perso', async () => {
+      try { await navigator.clipboard.writeText(personalLink()); toast('Lien copié : garde-le pour toi'); } catch { openSheet('Ton lien perso', () => [h('textarea', { class: 'input', rows: 3, readOnly: true, value: personalLink() })]); }
+    }, 'ghost wide', 'copy'),
+    h('p', { class: 'hint' }, '⚠️ Ce lien = accès à tes données et au Big. Ne le partage pas.'));
+}
+// ---------- Synchronisation ----------
+function scheduleSync(delay = 20000) {
+  if (!syncChecked || !Y.syncAvailable(db)) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncNow(), delay);
+}
+async function syncNow(manual = false) {
+  if (!Y.syncAvailable(db) || syncBusy) return;
+  if (!syncChecked) { await checkSync(); if (!syncChecked) { if (manual) toast(syncErr || 'Synchro impossible'); return; } }
+  if (!db.profiles.length || (!manual && db.meta.updatedAt <= db.meta.syncedAt)) return;
+  syncBusy = true;
+  try {
+    db.meta.syncedAt = await Y.push(db);
+    S.save(); syncErr = '';
+    if (manual) toast('Sauvegardé dans le cloud ☁️');
+  } catch (e) { syncErr = e.message; if (manual) toast(e.message); } finally { syncBusy = false; }
+}
+function applyRemote(r) {
+  const data = S.sanitize(r.data);
+  data.settings.accessCode = db.settings.accessCode;
+  data.settings.aiKey = db.settings.aiKey;
+  data.meta = { updatedAt: r.savedAt, syncedAt: r.savedAt };
+  if (!data.profiles.some((p) => p.id === data.active)) data.active = data.profiles[0]?.id || null;
+  db = data;
+  S.replace(db);
+  closeAllSheets(); render();
+}
+// Compare le téléphone et le cloud : récupère, envoie, ou demande en cas de conflit.
+async function checkSync() {
+  if (!Y.syncAvailable(db) || syncBusy) return;
+  lastCheck = Date.now();
+  let r;
+  try { r = await Y.pull(db.settings.accessCode); } catch (e) { syncErr = e.message; return; }
+  syncChecked = true; syncErr = '';
+  const { updatedAt: lu, syncedAt: ls } = db.meta;
+  if (!r || r.savedAt <= ls) { if (!r || lu > ls) scheduleSync(1500); return; }
+  const localEmpty = !db.profiles.length || !(db.workouts.length || db.weights.length || db.sprints.length || db.measures.length);
+  if (localEmpty || lu <= ls) { applyRemote(r); toast('Tes données ont été récupérées ☁️'); return; }
+  const take = await confirmSheet(`Ta sauvegarde cloud (${ago(r.savedAt)}) est différente de ce téléphone. Récupérer la version du cloud ? (Sinon, ce téléphone remplacera le cloud.)`, 'Prendre le cloud');
+  if (take) { applyRemote(r); toast('Données du cloud récupérées ☁️'); } else scheduleSync(500);
+}
+document.addEventListener('visibilitychange', () => {
+  if (!db) return;
+  if (document.hidden) { if (syncChecked && db.meta.updatedAt > db.meta.syncedAt) { clearTimeout(syncTimer); syncNow(); } }
+  else if (Date.now() - lastCheck > 60000) checkSync();
+});
 async function deleteProfile(p, sh) {
   if (!(await confirmSheet(`Supprimer le profil de ${p.name} et toutes ses données ?`, 'Supprimer', true))) return;
   const keep = (x) => x.pid !== p.id;
@@ -1019,8 +1183,10 @@ function importData() {
     data.settings.aiKey = db?.settings.aiKey || '';
     data.settings.accessCode = db?.settings.accessCode || '';
     db = data;
+    db.meta.updatedAt = Date.now();
     await S.replace(db);
     closeAllSheets(); render(); toast('Sauvegarde restaurée');
+    scheduleSync(2000);
   });
   input.click();
 }
@@ -1055,10 +1221,11 @@ function readInvite() {
   history.replaceState(null, '', location.pathname + location.search); // retire le code de l'adresse
 }
 function start() {
-  if (pendingCode) { db.settings.accessCode = pendingCode; pendingCode = null; save(); setTimeout(() => toast('Le Big est connecté 💪'), 600); }
+  if (pendingCode) { db.settings.accessCode = pendingCode; pendingCode = null; S.save(); setTimeout(() => toast('Connecté avec ton lien perso 💪'), 600); }
   ui.tab = location.hash.slice(1) || 'home';
   if (!TABS.some((t) => t[0] === ui.tab)) ui.tab = 'home';
   render();
+  checkSync();
 }
 window.addEventListener('ff:saveerror', () => toast('Échec de la sauvegarde (stockage plein ou bloqué)'));
 

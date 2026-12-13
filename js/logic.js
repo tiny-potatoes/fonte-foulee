@@ -3,6 +3,10 @@ import { isoToDate, todayISO, daysBetween, fmt } from './util.js';
 
 export const MUSCLES = ['Pectoraux', 'Dos', 'Épaules', 'Jambes', 'Bras', 'Abdos', 'Autre'];
 export const EQUIP = { barre: 'Barre', haltere: 'Haltères', machine: 'Machine', poulie: 'Poulie', pdc: 'Poids du corps' };
+// Comment lire la charge saisie
+export const LOADS = { total: 'Charge totale', bras: 'Par bras', haltere: 'Par haltère', lest: 'Lest ajouté' };
+export const defaultLoad = (equip) => (equip === 'haltere' ? 'haltere' : equip === 'pdc' ? 'lest' : 'total');
+export const loadShort = (load) => ({ bras: 'kg / bras', haltere: 'kg / haltère', lest: 'Lest kg' }[load] || 'kg');
 export const COLORS = ['#c8f031', '#ff6a3d', '#4cc9f0', '#a78bfa', '#ffd166', '#3ddc97'];
 export const MEASURES = [
   ['waist', 'Tour de taille'], ['chest', 'Poitrine'], ['shoulders', 'Épaules'], ['arm', 'Bras'],
@@ -50,11 +54,12 @@ export const roundTo = (x, step) => (step > 0 ? roundKg(Math.round(x / step) * s
 export const e1rm = (kg, reps) => (!kg || !reps ? 0 : reps === 1 ? kg : kg * (1 + reps / 30)); // Epley
 
 export function allExercises(db) {
-  return [...PRESETS.map((e) => ({ ...e, ...(db.exPrefs[e.id] || {}) })), ...db.customEx];
+  return [...PRESETS.map((e) => ({ ...e, ...(db.exPrefs[e.id] || {}) })), ...db.customEx]
+    .map((e) => ({ ...e, load: e.load || defaultLoad(e.equip) }));
 }
 export function getEx(db, id) {
   return allExercises(db).find((e) => e.id === id) ||
-    { id, name: 'Exercice supprimé', muscle: 'Autre', equip: 'machine', repMin: 8, repMax: 12, inc: 2.5 };
+    { id, name: 'Exercice supprimé', muscle: 'Autre', equip: 'machine', repMin: 8, repMax: 12, inc: 2.5, load: 'total' };
 }
 
 // Historique d'un exercice, du plus récent au plus ancien (séances terminées uniquement).
@@ -229,3 +234,35 @@ export function refTime(pbs, b) {
 export const targetTime = (ref, int) => ref.t / (int / 100);
 export const sprintVolume = (s) => s.blocks.reduce((a, b) => a + b.dist * b.reps, 0);
 export const blocksSummary = (s) => s.blocks.map((b) => `${b.reps}×${b.dist} m`).join(' · ');
+
+// ---------- Indices de mensuration ----------
+// Dernière valeur connue de chaque mesure (les relevés peuvent être partiels).
+export function latestMeasures(ms) {
+  const out = {};
+  for (const m of [...ms].sort((a, b) => a.date.localeCompare(b.date))) for (const [k] of MEASURES) if (m[k] != null) out[k] = { v: m[k], date: m.date };
+  return out;
+}
+export function firstMeasures(ms) {
+  const out = {};
+  for (const m of [...ms].sort((a, b) => b.date.localeCompare(a.date))) for (const [k] of MEASURES) if (m[k] != null) out[k] = { v: m[k], date: m.date };
+  return out;
+}
+// Renvoie les 3 indices. tone : green / yellow / red / blue (neutre).
+export function bodyIndices(M, height, sex) {
+  const waist = M.waist?.v, hips = M.hips?.v, sh = M.shoulders?.v;
+  const whtr = waist && height ? waist / height : null;
+  const whrCut = sex === 'F' ? 0.85 : 0.9;
+  const whr = waist && hips ? waist / hips : null;
+  const adonis = sh && waist ? sh / waist : null;
+  return [
+    { key: 'whtr', name: 'WHtR', full: 'Tour de taille ÷ taille', v: whtr, need: 'tour de taille + taille du profil',
+      status: whtr == null ? null : whtr < 0.4 ? ['Très bas', 'blue'] : whtr < 0.5 ? ['Bon', 'green'] : whtr < 0.6 ? ['À surveiller', 'yellow'] : ['Risque élevé', 'red'],
+      meaning: 'Estime la graisse abdominale, la plus liée aux risques cardio-métaboliques. Règle simple : ton tour de taille doit rester sous la moitié de ta taille (< 0,5). Plus fiable que l’IMC pour un sportif musclé.' },
+    { key: 'whr', name: 'RTH', full: 'Tour de taille ÷ tour de hanches', v: whr, need: 'tour de taille + hanches',
+      status: whr == null ? null : whr <= whrCut ? ['Bon', 'green'] : ['Au-dessus du seuil', 'yellow'],
+      meaning: `Rapport taille/hanches (WHR en anglais) : indique où se stocke la graisse. Selon l’OMS, le risque cardio augmente au-delà de ${whrCut === 0.9 ? '0,90 chez l’homme' : '0,85 chez la femme'}.` },
+    { key: 'adonis', name: 'Indice d’Adonis', full: 'Tour d’épaules ÷ tour de taille', v: adonis, need: 'épaules + tour de taille',
+      status: adonis == null ? null : adonis >= 1.55 && adonis <= 1.7 ? ['Proche de l’idéal', 'green'] : adonis > 1.7 ? ['Au-dessus de 1,618', 'blue'] : ['Sous 1,618', 'yellow'],
+      meaning: 'Mesure esthétique de la silhouette en V : l’idéal visé est ≈ 1,618 (nombre d’or). Il monte quand les épaules s’élargissent ou que la taille s’affine. Ce n’est pas un indicateur de santé.' },
+  ];
+}

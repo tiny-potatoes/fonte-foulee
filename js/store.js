@@ -1,6 +1,6 @@
 // Stockage local (localStorage) avec chiffrement optionnel AES-GCM 256.
 // Aucune donnée n'est envoyée à un serveur : tout reste sur le téléphone.
-import { MUSCLES, EQUIP, MEASURES, COLORS, SPRINT_TYPES, STARTS } from './logic.js';
+import { MUSCLES, EQUIP, MEASURES, COLORS, SPRINT_TYPES, STARTS, LOADS } from './logic.js';
 
 const KP = 'ff:data', KE = 'ff:enc', KC = 'ff:corrupt';
 const ITER = 600000; // PBKDF2-SHA256, recommandation OWASP
@@ -9,7 +9,8 @@ let db = null, key = null, salt = null, chain = Promise.resolve();
 const st = () => { try { return window.localStorage; } catch { return null; } };
 export const defaultDb = () => ({
   v: 1, profiles: [], active: null, weights: [], measures: [], customEx: [], exPrefs: {},
-  workouts: [], activeWorkout: null, sprints: [], coachLog: [],
+  workouts: [], activeWorkout: null, sprints: [], coachLog: [], bigPlans: [], debriefs: [],
+  meta: { updatedAt: 0, syncedAt: 0 },
   settings: { rest: 90, aiKey: '', accessCode: '', aiModel: 'claude-sonnet-5-5', askFeel: true },
 });
 
@@ -29,8 +30,8 @@ export function loadPlain() {
 
 // ---------- Crypto ----------
 const enc = new TextEncoder(), dec = new TextDecoder();
-function b64e(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
-function b64d(s) { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+export function b64e(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+export function b64d(s) { const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
 async function derive(pin, s, iter = ITER) {
   const base = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: s, iterations: iter, hash: 'SHA-256' }, base,
@@ -113,7 +114,9 @@ function cleanWorkout(w) {
 }
 const cleanPrefs = (p) => {
   const repMin = int(p?.repMin, 1, 50) ?? 8;
-  return { repMin, repMax: Math.max(repMin, int(p?.repMax, 1, 100) ?? 12), inc: num(p?.inc, 0, 50) ?? 2.5 };
+  const r = { repMin, repMax: Math.max(repMin, int(p?.repMax, 1, 100) ?? 12), inc: num(p?.inc, 0, 50) ?? 2.5 };
+  if (Object.keys(LOADS).includes(p?.load)) r.load = p.load;
+  return r;
 };
 
 export function sanitize(o) {
@@ -170,6 +173,17 @@ export function sanitize(o) {
       }, 20),
     };
   });
+  d.bigPlans = arr(o.bigPlans, (b) => {
+    const pid = id(b?.pid), exId = id(b?.exId), wid = id(b?.wid), dt = date(b?.date);
+    if (!pid || !exId || !wid || !dt) return null;
+    const sets = arr(b.sets, (x) => { const kg = num(x?.kg, 0, 1000), reps = int(x?.reps, 1, 100); return kg == null || !reps ? null : { kg, reps }; }, 10);
+    return sets.length ? { pid, exId, wid, date: dt, sets, note: str(b.note, 300) } : null;
+  }, 300);
+  d.debriefs = arr(o.debriefs, (x) => {
+    const pid = id(x?.pid), wid = id(x?.wid), dt = date(x?.date);
+    return pid && wid && dt ? { pid, wid, date: dt, a: str(x.a, 20000) } : null;
+  }, 40);
+  d.meta = { updatedAt: num(o.meta?.updatedAt, 0, 1e14) ?? 0, syncedAt: num(o.meta?.syncedAt, 0, 1e14) ?? 0 };
   d.coachLog = arr(o.coachLog, (c) => {
     const pid = id(c?.pid), dt = date(c?.date);
     return pid && dt ? { pid, date: dt, q: str(c.q, 1000), a: str(c.a, 30000) } : null;

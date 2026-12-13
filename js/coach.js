@@ -46,6 +46,10 @@ export function buildContext(db, pid) {
       out.push(`${lab} : ${v.length > 1 ? `${fmt(v[0][k])} (${v[0].date}) → ` : ''}${fmt(v.at(-1)[k])} (${v.at(-1).date})`);
     }
   }
+  if (ms.length) {
+    const ind = L.bodyIndices(L.latestMeasures(ms), p.height, p.sex).filter((x) => x.v != null);
+    if (ind.length) out.push('Indices : ' + ind.map((x) => `${x.name} ${fmt(x.v, 2)} (${x.status[0]})`).join(' ; '));
+  }
   const wk = db.workouts.filter((w) => w.pid === pid && daysBetween(w.date, today) <= 45)
     .sort((x, y) => y.date.localeCompare(x.date)).slice(0, 14);
   if (wk.length) {
@@ -54,7 +58,7 @@ export function buildContext(db, pid) {
       const items = w.items.map((it) => {
         const ex = L.getEx(db, it.exId);
         const sets = it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}${s.rpe ? `@${s.rpe}` : ''}`).join(', ');
-        return `${ex.name} [${sets}]`;
+        return `${ex.name}${loadNote(ex)} [${sets}]`;
       }).join(' ; ');
       out.push(`- ${w.date}${w.name ? ` « ${w.name} »` : ''} : ${items}`);
     }
@@ -64,7 +68,7 @@ export function buildContext(db, pid) {
       const H = L.exHistory(db, pid, exId);
       if (H.length < 2) continue;
       const ex = L.getEx(db, exId), first = H.at(-1), last = H[0], sg = L.suggest(db, pid, exId);
-      prog.push(`- ${ex.name} (fourchette ${ex.repMin}-${ex.repMax}) : 1RM estimé ${fmt(first.e1rm)} kg (${first.date}) → ${fmt(last.e1rm)} kg (${last.date}), ${H.length} séances. Suggestion de l'app : ${sg.title} (${sg.target}).`);
+      prog.push(`- ${ex.name}${loadNote(ex)} (fourchette ${ex.repMin}-${ex.repMax}) : 1RM estimé ${fmt(first.e1rm)} kg (${first.date}) → ${fmt(last.e1rm)} kg (${last.date}), ${H.length} séances. Suggestion de l'app : ${sg.title} (${sg.target}).`);
     }
     if (prog.length) out.push('\n## Progression par exercice\n' + prog.join('\n'));
   }
@@ -84,6 +88,73 @@ export function buildContext(db, pid) {
   }
   if (out.length < 3) out.push('\n(Pas encore de données d’entraînement enregistrées.)');
   return out.join('\n').slice(0, 14000);
+}
+
+const loadNote = (ex) => (ex.load === 'bras' ? ' (kg par bras)' : ex.load === 'haltere' ? ' (kg par haltère)' : ex.load === 'lest' ? ' (lest ajouté au poids du corps)' : '');
+const descWorkout = (db, w) => w.items.map((it) => {
+  const ex = L.getEx(db, it.exId);
+  return `- ${ex.name}${loadNote(ex)} : ` + it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` (${FEEL_TXT[s.rpe] || 'RPE ' + s.rpe})` : ''}`).join(', ');
+}).join('\n');
+const FEEL_TXT = { 6: 'facile', 7: 'correct', 8: 'dur', 9: 'très dur', 10: 'à fond' };
+
+// Séance précédente la plus comparable (le plus d'exercices en commun).
+export function previousComparable(db, w) {
+  const ids = new Set(w.items.map((i) => i.exId));
+  let best = null, score = 0;
+  for (const x of db.workouts) {
+    if (x.pid !== w.pid || x.id === w.id || x.start >= w.start) continue;
+    const sc = x.items.filter((i) => ids.has(i.exId)).length;
+    if (sc > score || (sc === score && sc > 0 && x.start > best.start)) { best = x; score = sc; }
+  }
+  return best;
+}
+
+// Bilan de fin de séance : le Big compare à la séance précédente et prépare la prochaine.
+export function debriefQuestion(db, w) {
+  const prev = previousComparable(db, w);
+  const algo = w.items.map((it) => {
+    const ex = L.getEx(db, it.exId), sg = L.suggest(db, w.pid, it.exId);
+    return `- id "${ex.id}" · ${ex.name}${loadNote(ex)} · fourchette ${ex.repMin}-${ex.repMax} reps · incrément ${fmt(ex.inc, 2)} kg → ${sg.title} : ${sg.target}`;
+  }).join('\n');
+  return `TÂCHE : fais le bilan de la séance que je viens de terminer et prépare précisément la prochaine.
+
+Séance terminée (${w.date}${w.name ? `, « ${w.name} »` : ''}) :
+${descWorkout(db, w)}
+
+Séance précédente comparable : ${prev ? `(${prev.date}${prev.name ? `, « ${prev.name} »` : ''})\n${descWorkout(db, prev)}` : 'aucune (première séance de ce type).'}
+
+Proposition de l'algorithme de double progression pour la prochaine fois :
+${algo}
+
+Réponds EXACTEMENT ainsi :
+## Bilan
+2 à 4 puces : ce qui a progressé ou régressé par rapport à la séance précédente (charges, reps, ressenti), avec les chiffres.
+## Prochaine séance
+1 ou 2 puces : la consigne principale.
+Puis un bloc \`\`\`json contenant UNIQUEMENT : {"plan":[{"exId":"…","sets":[{"kg":0,"reps":0}],"note":"phrase courte"}]} avec un objet par exercice de la séance terminée (mêmes exId, même nombre de séries).
+Pars de la proposition de l'algorithme ; ne t'en écarte que si le ressenti le justifie (tout « facile » → tu peux monter plus ; « à fond » → consolider). Charges arrondies à l'incrément. Maximum 170 mots hors JSON.`;
+}
+// Sépare le texte du plan JSON et valide chaque exercice (garde-fous contre une réponse farfelue).
+export function parseDebrief(text, db, w) {
+  const m = text.match(/```json\s*([\s\S]*?)(```|$)/);
+  const md = text.replace(/```json[\s\S]*?(```|$)/, '').trim();
+  const plans = [];
+  if (m) {
+    let j = null;
+    try { j = JSON.parse(m[1]); } catch { j = null; }
+    for (const it of Array.isArray(j?.plan) ? j.plan : []) {
+      const item = w.items.find((x) => x.exId === it?.exId);
+      if (!item || !Array.isArray(it.sets)) continue;
+      const ex = L.getEx(db, item.exId);
+      const top = Math.max(...item.sets.map((s) => s.kg || 0));
+      const inc = ex.inc > 0 ? ex.inc : 2.5;
+      const sets = it.sets.slice(0, 10).map((s) => ({ kg: L.roundKg(Number(s?.kg)), reps: Math.round(Number(s?.reps)) }))
+        .filter((s) => Number.isFinite(s.kg) && s.kg >= 0 && s.kg <= top * 1.2 + 2 * inc && s.kg >= top * 0.7 - inc && s.reps >= 1 && s.reps <= 50);
+      if (sets.length !== it.sets.length || !sets.length) continue;
+      plans.push({ exId: item.exId, sets, note: String(it.note || '').slice(0, 300) });
+    }
+  }
+  return { md, plans };
 }
 
 export function buildPrompt(ctx, q) {

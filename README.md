@@ -27,9 +27,9 @@ Chacun installe l'appli sur son propre téléphone ; les données de chacun rest
 | Onglet | Contenu |
 |---|---|
 | **Accueil** | Salut + prénom, poids, IMC, séances de la semaine, prochain sprint, actions rapides, bannière les jours de pesée |
-| **Muscu** | Séance : exo, kg, reps, ✓ par série, puis ton **ressenti** (Facile → À fond). Minuteur de repos automatique. **Objectif du jour** par exo (surcharge progressive). Historique, courbe 1RM, records |
+| **Muscu** | Séance : exo, kg, reps, ✓ par série, puis ton **ressenti** (Facile → À fond). Minuteur de repos. **Objectif du jour** par exo. À la fin : **bilan du Big** (comparé à la séance précédente) et **plan de la prochaine séance**, pré-rempli quand tu la lances. Charge par exo : totale, par bras ou par haltère |
 | **Sprint** | **Planification à l'avance** : distances, reps, intensité %, départ, récup conseillée. **Chronos cibles** calculés depuis tes records. Saisie des temps (écart, km/h), records par distance |
-| **Corps** | Fiche profil, **IMC** avec échelle, poids de forme, ratio taille/hauteur, métabolisme, dépense. **Poids** (courbe + tendance), **Mensurations** (8 mesures), **Rappels** |
+| **Corps** | Fiche profil, **IMC**, poids de forme, métabolisme, dépense. **Poids** (courbe + tendance), **Mensurations** (8 mesures + indices **WHtR**, **RTH** et **Adonis** expliqués), **Rappels** |
 | **Le Big** | Ton coach IA : il connaît toutes tes données et répond à tes questions |
 
 ### Surcharge progressive (double progression)
@@ -87,7 +87,21 @@ https://TON-PSEUDO.github.io/fonte-foulee/#acces=pote-Vb4mT8zrW
 ```
 Il l'ouvre → le Big est connecté, le code est enregistré sur son téléphone et effacé de l'adresse. Fais pareil avec ton code. (Ou tape le code dans l'onglet Le Big.)
 
-### d. Garder la main sur le coût
+### d. Activer la sauvegarde cloud (lien perso) — 2 min
+Sur Cloudflare :
+1. **Storage & Databases → Workers KV → Create** → nom `fonte-sync` → *Add*.
+2. Retourne sur ton worker `le-big` → **Bindings → Add binding → KV namespace** → nom de variable **`SYNC`** → espace `fonte-sync` → **Deploy**.
+3. Remplace le code du worker par la nouvelle version de `worker/worker.js` → **Deploy**.
+
+Et c'est tout : chaque téléphone connecté avec son code se sauvegarde automatiquement (après chaque séance, et quand tu quittes l'appli).
+
+**Ton lien perso = ton lien d'invitation** (`…/fonte-foulee/#acces=TON-CODE`). Nouveau téléphone, autre navigateur, appli effacée ? Ouvre ce lien : tes stats reviennent. Garde-le pour toi (notes, gestionnaire de mots de passe) : il donne accès à tes données et au Big.
+- Les données sont **chiffrées sur le téléphone** (AES-256) avec une clé tirée de ton code avant d'être envoyées : sur Cloudflare, ce n'est qu'un bloc illisible.
+- Chaque code a sa propre sauvegarde : ton pote ne voit pas tes données, et inversement.
+- Réglages → Sauvegarde : état, « Sauvegarder » / « Récupérer », « Copier mon lien perso ».
+- Le fichier d'export (Réglages → Exporter) reste dispo en plus : range-le dans Fichiers / iCloud Drive / Google Drive.
+
+### e. Garder la main sur le coût
 - **Fixe une limite de dépense mensuelle** sur console.anthropic.com (ex. 5 €) : c'est ton filet de sécurité.
 - Le relais plafonne chaque réponse (1 600 tokens) : de l'ordre de quelques centimes par question avec Sonnet.
 - Couper l'accès de quelqu'un : retire son code de `ACCESS_CODES` → Deploy.
@@ -108,14 +122,14 @@ Sans relais, en dépannage : l'onglet Le Big permet aussi de copier la question 
 - **Verrouillage par code** (Réglages) : chiffrement **AES-256-GCM**, clé dérivée **PBKDF2-SHA256, 600 000 itérations**. ⚠️ Code oublié = données perdues.
 - Aucun traceur, aucune statistique.
 
-**Sauvegarde régulièrement** (Réglages → Exporter) : si tu effaces les données de Safari/Chrome, tout est perdu. Les codes et clés ne sont jamais exportés.
+Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de téléphone ne fait rien perdre : ton lien perso restaure tout. Sans elle, exporte régulièrement (Réglages → Exporter). Les codes et clés ne sont jamais exportés ni envoyés dans le cloud.
 
 ## 6. Personnaliser et mettre à jour
 
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/logic.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.1.0` → `fonte-v1.1.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.2.0` → `fonte-v1.2.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
@@ -126,6 +140,7 @@ js/logic.js           surcharge progressive, IMC, sprint
 js/store.js           stockage local, chiffrement, validation
 js/coach.js           le Big (contexte + appel)
 js/config.js          adresse du relais du Big
+js/sync.js            sauvegarde cloud chiffrée
 js/charts.js          graphiques SVG
 js/util.js            DOM, icônes, formats
 worker/worker.js      relais Cloudflare (cache la clé API)
