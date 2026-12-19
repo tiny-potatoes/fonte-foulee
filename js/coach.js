@@ -8,6 +8,7 @@ Tu analyses les données d'entraînement d'un étudiant. Règles :
 - Appuie-toi UNIQUEMENT sur les données fournies ; cite des chiffres précis (charges, reps, chronos, dates).
 - Applique les principes de base : surcharge progressive (double progression), récupération, spécificité, gestion de la fatigue entre sprint et jambes.
 - Sois concret : donne des actions claires pour les prochaines séances (charges, reps, distances, récupérations).
+- Tiens compte de la « forme du jour » notée avant chaque séance (épuisé → au top, + causes : peu dormi, fatigue nerveuse…). Une baisse de perf un jour de fatigue n'est PAS une régression : dis-le clairement et compare plutôt aux séances faites en forme normale.
 - Le RPE est le ressenti après la série : 10 = échec, 9 = 1 rep en réserve, 8 = 2 reps, 7 = 3 reps, 6 = facile.
 - Si des données manquent pour conclure, dis-le et indique quoi mesurer.
 - Pas de diagnostic médical ; en cas de douleur, oriente vers un professionnel de santé.
@@ -58,9 +59,9 @@ export function buildContext(db, pid) {
       const items = w.items.map((it) => {
         const ex = L.getEx(db, it.exId);
         const sets = it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}${s.rpe ? `@${s.rpe}` : ''}`).join(', ');
-        return `${ex.name}${loadNote(ex)} [${sets}]`;
+        return `${ex.name}${loadNote(ex)}${it.group ? ' (superset)' : ''} [${sets}]`;
       }).join(' ; ');
-      out.push(`- ${w.date}${w.name ? ` « ${w.name} »` : ''} : ${items}`);
+      out.push(`- ${w.date}${w.name ? ` « ${w.name} »` : ''}${w.readiness ? ` [forme : ${L.formLabel(w.readiness)}]` : ''} : ${items}`);
     }
     const exIds = [...new Set(db.workouts.filter((w) => w.pid === pid).flatMap((w) => w.items.map((i) => i.exId)))];
     const prog = [];
@@ -72,6 +73,13 @@ export function buildContext(db, pid) {
     }
     if (prog.length) out.push('\n## Progression par exercice\n' + prog.join('\n'));
   }
+  const lastW = ws.at(-1);
+  if (lastW && p.height) {
+    const prof = L.strengthProfile(db, pid, lastW.kg, p.sex);
+    if (prof.rated) out.push('\n## Niveau de force par muscle (D < C < B < A < S, relatif au poids de corps)\n' + prof.zones.map((z) => `${z.label} : ${z.rank || 'non évalué'}`).join(' ; ') + ` → global ${prof.overall}`);
+  }
+  const vol = L.weeklyVolume(db, pid, L.weekStart(today));
+  if (Object.keys(vol.sets).length) out.push('Séries de travail cette semaine : ' + Object.entries(vol.sets).map(([z, n]) => `${L.zoneLabel(z)} ${n}`).join(', '));
   const pbs = L.sprintPBs(db, pid);
   const pbl = Object.values(pbs).sort((x, y) => x.dist - y.dist);
   if (pbl.length) out.push('\n## Records sprint\n' + pbl.map((r) => `- ${L.pbLabel(r)} : ${fmt(r.t, 2)} s (${r.date}), ${fmt((r.dist / r.t) * 3.6)} km/h`).join('\n'));
@@ -83,7 +91,7 @@ export function buildContext(db, pid) {
         const t = (b.times || []).filter(Boolean).map((x) => fmt(x, 2)).join('/');
         return `${b.reps}×${b.dist} m à ${b.int} % (${L.STARTS[b.start]}, récup ${Math.round(L.blockRest(b) / 60 * 10) / 10} min)${t ? ` chronos : ${t} s` : ''}`;
       }).join(' ; ');
-      out.push(`- ${s.date} ${s.status === 'done' ? 'faite' : 'PRÉVUE'} · ${L.SPRINT_TYPES[s.type].label}${s.rpe ? ` · ressenti ${s.rpe}/10` : ''} : ${bl}`);
+      out.push(`- ${s.date} ${s.status === 'done' ? 'faite' : 'PRÉVUE'} · ${L.SPRINT_TYPES[s.type].label}${s.rpe ? ` · ressenti ${s.rpe}/10` : ''}${s.readiness ? ` · forme : ${L.formLabel(s.readiness)}` : ''} : ${bl}`);
     }
   }
   if (out.length < 3) out.push('\n(Pas encore de données d’entraînement enregistrées.)');
@@ -91,9 +99,9 @@ export function buildContext(db, pid) {
 }
 
 const loadNote = (ex) => (ex.load === 'bras' ? ' (kg par bras)' : ex.load === 'haltere' ? ' (kg par haltère)' : ex.load === 'lest' ? ' (lest ajouté au poids du corps)' : '');
-const descWorkout = (db, w) => w.items.map((it) => {
+const descWorkout = (db, w) => (w.readiness ? `Forme du jour : ${L.formLabel(w.readiness)}\n` : 'Forme du jour : non renseignée\n') + w.items.map((it) => {
   const ex = L.getEx(db, it.exId);
-  return `- ${ex.name}${loadNote(ex)} : ` + it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` (${FEEL_TXT[s.rpe] || 'RPE ' + s.rpe})` : ''}`).join(', ');
+  return `- ${ex.name}${loadNote(ex)}${it.group ? ' (en superset avec l’exo voisin)' : ''} : ` + it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` (${FEEL_TXT[s.rpe] || 'RPE ' + s.rpe})` : ''}`).join(', ');
 }).join('\n');
 const FEEL_TXT = { 6: 'facile', 7: 'correct', 8: 'dur', 9: 'très dur', 10: 'à fond' };
 
@@ -128,7 +136,7 @@ ${algo}
 
 Réponds EXACTEMENT ainsi :
 ## Bilan
-2 à 4 puces : ce qui a progressé ou régressé par rapport à la séance précédente (charges, reps, ressenti), avec les chiffres.
+2 à 4 puces : ce qui a progressé ou régressé par rapport à la séance précédente (charges, reps, ressenti), avec les chiffres. Si la forme du jour était basse, relativise une baisse de perf et dis-le.
 ## Prochaine séance
 1 ou 2 puces : la consigne principale.
 Puis un bloc \`\`\`json contenant UNIQUEMENT : {"plan":[{"exId":"…","sets":[{"kg":0,"reps":0}],"note":"phrase courte"}]} avec un objet par exercice de la séance terminée (mêmes exId, même nombre de séries).

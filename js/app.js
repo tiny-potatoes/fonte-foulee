@@ -6,9 +6,10 @@ import * as C from './coach.js';
 import { lineChart } from './charts.js';
 import { BIG_PROXY_URL } from './config.js';
 import * as Y from './sync.js';
+import * as P from './push.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '1.2.0';
+const VERSION = '1.4.0';
 const root = document.getElementById('app');
 let db = null;
 const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
@@ -167,7 +168,16 @@ function go(tab) {
   if (location.hash !== '#' + tab) location.hash = tab;
   else { ui.tab = tab; render(); }
 }
+function handleSpecialHash() {
+  const hsh = location.hash.slice(1);
+  if (hsh !== 'bilan' && hsh !== 'peser') return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  ui.tab = 'home';
+  setTimeout(() => (hsh === 'bilan' ? openWeeklyBilan() : openWeigh()), 400);
+  return true;
+}
 window.addEventListener('hashchange', () => {
+  if (db && db.profiles.length && handleSpecialHash()) { closeAllSheets(); render(); return; }
   ui.tab = location.hash.slice(1) || 'home';
   closeAllSheets();
   render();
@@ -187,6 +197,13 @@ function reminderDue(p) {
   if (!p.remind.days.includes(new Date().getDay())) return false;
   return !mine(db.weights).some((w) => w.date === t);
 }
+function bilanDue(p) {
+  const d = new Date();
+  if (!(d.getDay() === 0 && d.getHours() >= 17) && d.getDay() !== 1) return false;
+  const ws = bilanWeek();
+  if (db.settings.bilanSeen === ws) return false;
+  return mine(db.workouts).some((w) => w.date >= ws) || mine(db.sprints).some((s) => s.status === 'done' && s.date >= ws);
+}
 function Home(p) {
   const today = todayISO();
   const ws = mine(db.weights).sort(byDate);
@@ -204,6 +221,8 @@ function Home(p) {
       h('h1', {}, 'Salut ', h('span', { class: 'hl', style: { '--c': p.color } }, p.name), ' 👋')),
     active ? h('button', { class: 'banner lime', onclick: () => go('muscu') }, icon('flame'),
       h('span', {}, h('strong', {}, 'Séance en cours'), h('small', {}, db.activeWorkout.name)), h('span', { class: 'banner-cta' }, 'Reprendre')) : null,
+    bilanDue(p) ? h('button', { class: 'banner violet', onclick: () => openWeeklyBilan() }, icon('chart'),
+      h('span', {}, h('strong', {}, 'Ton bilan de la semaine est prêt'), h('small', {}, 'Muscles travaillés, rangs gagnés')), h('span', { class: 'banner-cta' }, 'Voir')) : null,
     reminderDue(p) ? h('button', { class: 'banner blue', onclick: openWeigh }, icon('bell'),
       h('span', {}, h('strong', {}, 'Jour de pesée'), h('small', {}, 'Poids + tour de taille, le matin à jeun.')), h('span', { class: 'banner-cta' }, 'Go')) : null,
     h('div', { class: 'grid2' },
@@ -238,15 +257,130 @@ function Muscu(p) {
     PageHead('Musculation', 'Surcharge progressive automatique.'),
     Btn('Démarrer une séance', startWorkoutFlow, 'primary wide lime', 'play'),
     LastDebrief(),
-    Seg([['hist', 'Historique'], ['ex', 'Exercices'], ['pr', 'Records']], sub, (v) => { ui.muscuSub = v; render(); }),
-    sub === 'hist' ? WorkoutHistory() : sub === 'ex' ? ExerciseList(p) : Records(p),
+    Seg([['hist', 'Historique'], ['week', 'Semaine'], ['lvl', 'Niveau'], ['ex', 'Exos']], sub, (v) => { ui.muscuSub = v; render(); }),
+    sub === 'hist' ? WorkoutHistory() : sub === 'week' ? WeekPanel(p) : sub === 'lvl' ? LevelPanel(p) : ExerciseList(p),
+  ];
+}
+// =============================================================== Semaine & bilan
+const weekLabel = (ws) => { const we = addDays(ws, 6); return `${fmtDate(ws)} – ${fmtDate(we)}`; };
+function VolumeBars(vol) {
+  const max = Math.max(L.VOL_TARGET[1] + 4, ...Object.values(vol.sets));
+  const pct = (n) => `${(n / max) * 100}%`;
+  return h('div', { class: 'vol-bars' },
+    L.ALL_ZONES.map(([z, lab]) => {
+      const n = vol.sets[z] || 0;
+      const main = L.ZONES.some((x) => x[0] === z);
+      if (!n && !main) return null;
+      const tone = !n ? 'none' : n < L.VOL_TARGET[0] ? 'low' : n > L.VOL_TARGET[1] ? 'high' : 'ok';
+      return h('div', { class: 'vb-row ' + tone },
+        h('span', { class: 'vb-lab' }, lab),
+        h('span', { class: 'vb-track' }, h('span', { class: 'vb-band', style: { left: pct(L.VOL_TARGET[0]), width: pct(L.VOL_TARGET[1] - L.VOL_TARGET[0]) } }),
+          h('span', { class: 'vb-fill', style: { width: pct(n) } })),
+        h('span', { class: 'vb-n' }, n ? String(n) : '0'));
+    }),
+    h('p', { class: 'hint' }, `Séries de travail validées. Zone grisée = repère de ${L.VOL_TARGET[0]} à ${L.VOL_TARGET[1]} séries par muscle et par semaine.`));
+}
+function WeekPanel(p) {
+  ui.weekOff = ui.weekOff || 0;
+  const ws = addDays(L.weekStart(todayISO()), 7 * ui.weekOff);
+  const vol = L.weeklyVolume(db, p.id, ws);
+  const total = Object.values(vol.sets).reduce((a, b) => a + b, 0);
+  return [
+    h('div', { class: 'week-nav' },
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Semaine précédente', onclick: () => { ui.weekOff--; render(); } }, icon('left')),
+      h('div', { class: 'center' }, h('strong', {}, ui.weekOff === 0 ? 'Cette semaine' : ui.weekOff === -1 ? 'Semaine dernière' : 'Semaine'), h('p', { class: 'muted small' }, weekLabel(ws))),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Semaine suivante', disabled: ui.weekOff >= 0, onclick: () => { ui.weekOff++; render(); } }, icon('right'))),
+    h('div', { class: 'grid3' },
+      Stat({ label: 'Muscu', value: String(vol.sessions.muscu), tone: 'lime' }),
+      Stat({ label: 'Sprint', value: String(vol.sessions.sprint), tone: 'orange' }),
+      Stat({ label: 'Séries', value: String(total), tone: 'lime' })),
+    h('div', { class: 'card tight' }, h('p', { class: 'label' }, 'Muscles travaillés'), VolumeBars(vol)),
+    Btn('Voir le bilan de la semaine', () => openWeeklyBilan(ws), 'ghost wide', 'chart'),
+  ];
+}
+const bilanWeek = () => (new Date().getDay() === 0 ? L.weekStart(todayISO()) : L.weekStart(addDays(todayISO(), -7)));
+function openWeeklyBilan(ws = bilanWeek()) {
+  const p = me();
+  const vol = L.weeklyVolume(db, p.id, ws);
+  const bw = mine(db.weights).sort(byDate).at(-1)?.kg;
+  const before = bw ? L.strengthProfile(db, p.id, bw, p.sex, addDays(ws, -1)) : null;
+  const after = bw ? L.strengthProfile(db, p.id, bw, p.sex, vol.we) : null;
+  const ups = after ? after.zones.filter((z, i) => z.rank && (!before.zones[i].rank || L.RANKS.indexOf(z.rank) > L.RANKS.indexOf(before.zones[i].rank))) : [];
+  const missed = L.ZONES.filter(([z]) => (vol.sets[z] || 0) < L.VOL_TARGET[0]).map((x) => x[1]);
+  const tonnage = db.workouts.filter((w) => w.pid === p.id && w.date >= ws && w.date <= vol.we).reduce((a, w) => a + workoutVolume(w), 0);
+  if (db.settings.bilanSeen !== ws) { db.settings.bilanSeen = ws; S.save(); }
+  let busy = false;
+  const sh = openSheet('Bilan de la semaine', (sh) => [
+    h('p', { class: 'muted' }, weekLabel(ws)),
+    h('div', { class: 'grid3' },
+      Stat({ label: 'Séances', value: String(vol.sessions.muscu + vol.sessions.sprint), sub: `${vol.sessions.muscu} muscu · ${vol.sessions.sprint} sprint`, tone: 'lime' }),
+      Stat({ label: 'Séries', value: String(Object.values(vol.sets).reduce((a, b) => a + b, 0)), tone: 'lime' }),
+      Stat({ label: 'Tonnage', value: fmt(tonnage / 1000, 1), unit: 't', tone: 'lime' })),
+    h('div', { class: 'card tight' }, h('p', { class: 'label' }, 'Muscles travaillés'), VolumeBars(vol)),
+    ups.length ? h('div', { class: 'card tight rank-ups' }, h('p', { class: 'label' }, icon('medal', 14), ' Rangs gagnés'),
+      ups.map((z) => { const b = before.zones.find((x) => x.z === z.z); return h('div', { class: 'np-row' }, h('span', {}, z.label), h('strong', {}, `${b.rank || 'nouveau'} → `, h('span', { class: 'rk rk-' + z.rank }, z.rank))); })) : null,
+    missed.length && vol.sessions.muscu ? h('p', { class: 'warn' }, icon('info', 16), ` Sous le repère cette semaine : ${missed.join(', ')}.`) : null,
+    bigReady() ? Btn(busy ? 'Le Big réfléchit…' : 'L’avis du Big sur ma semaine', async () => {
+      if (busy) return; busy = true; sh.refresh();
+      try {
+        const q = `Fais le bilan de ma semaine du ${ws} au ${vol.we} : régularité, équilibre entre les muscles (séries par muscle vs repère 10-20), progression, forme du jour, sprint. Termine par 3 priorités concrètes pour la semaine prochaine. 150 mots max.`;
+        const a = await C.ask({ proxy: BIG_PROXY_URL || null, code: db.settings.accessCode, key: db.settings.aiKey, model: db.settings.aiModel, ctx: C.buildContext(db, p.id), q, signal: AbortSignal.timeout?.(90000) });
+        db.coachLog.unshift({ pid: p.id, date: todayISO(), q: `Bilan de la semaine (${weekLabel(ws)})`, a: a.slice(0, 30000) });
+        db.coachLog = db.coachLog.slice(0, 30); save();
+        busy = false; closeSheet(sh);
+        openSheet('Le Big · ta semaine', () => [C.renderMarkdown(a)], { full: true });
+      } catch (e) { busy = false; toast(e.message || 'Erreur'); sh.refresh(); }
+    }, 'primary violet wide', 'sparkles', { disabled: busy }) : null,
+  ], { full: true });
+}
+// =============================================================== Niveau (polygone D → S)
+function Radar(prof) {
+  const N = prof.zones.length, cx = 170, cy = 150, R = 100;
+  const pt = (i, r) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / N; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; };
+  const ring = (k) => prof.zones.map((_, i) => pt(i, (R * k) / 5).map((v) => v.toFixed(1)).join(',')).join(' ');
+  const poly = prof.zones.map((z, i) => pt(i, (R * Math.max(0.25, Math.min(5, z.score))) / 5).map((v) => v.toFixed(1)).join(',')).join(' ');
+  const kids = [];
+  for (let k = 5; k >= 1; k--) kids.push(h('svg:polygon', { points: ring(k), class: 'rd-ring' + (k === 5 ? ' outer' : '') }));
+  prof.zones.forEach((_, i) => { const [x, y] = pt(i, R); kids.push(h('svg:line', { x1: cx, y1: cy, x2: x, y2: y, class: 'rd-axis' })); });
+  L.RANKS.forEach((r, k) => { const [, y] = pt(0, (R * (k + 0.5)) / 5); kids.push(h('svg:text', { x: cx + 4, y: y + 3, class: 'rd-scale' }, r)); });
+  kids.push(h('svg:polygon', { points: poly, class: 'rd-poly' }));
+  prof.zones.forEach((z, i) => {
+    const [x, y] = pt(i, (R * Math.max(0.25, Math.min(5, z.score))) / 5);
+    kids.push(h('svg:circle', { cx: x, cy: y, r: 3.5, class: 'rd-dot' }));
+    const [lx, ly] = pt(i, R + 26);
+    const anchor = Math.abs(lx - cx) < 8 ? 'middle' : lx > cx ? 'start' : 'end';
+    kids.push(h('svg:text', { x: lx, y: ly - 2, 'text-anchor': anchor, class: 'rd-lab' }, z.label.split(' ')[0]));
+    kids.push(h('svg:text', { x: lx, y: ly + 15, 'text-anchor': anchor, class: 'rd-rank rk-' + (z.rank || 'none') }, z.rank || '–'));
+  });
+  return h('svg:svg', { viewBox: '0 0 340 300', class: 'radar', role: 'img', 'aria-label': 'Polygone de force : ' + prof.zones.map((z) => `${z.label} ${z.rank || 'non évalué'}`).join(', ') }, kids);
+}
+function LevelPanel(p) {
+  const bw = mine(db.weights).sort(byDate).at(-1)?.kg;
+  if (!bw) return Empty('scale', 'Pèse-toi d’abord : les niveaux se calculent par rapport à ton poids de corps.', Btn('Me peser', openWeigh, 'ghost small', 'scale'));
+  const prof = L.strengthProfile(db, p.id, bw, p.sex);
+  if (!prof.rated) return Empty('medal', 'Fais une première séance avec des exos de la bibliothèque pour révéler ton polygone.');
+  return [
+    h('div', { class: 'card level-card' },
+      h('div', { class: 'level-top' },
+        h('div', {}, h('p', { class: 'label' }, 'Niveau global'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles évalués`)),
+        h('span', { class: 'rk-big rk-' + prof.overall }, prof.overall)),
+      Radar(prof)),
+    h('div', { class: 'list' }, prof.zones.map((z) => h('div', { class: 'lvl-row' },
+      h('span', { class: 'rk rk-' + (z.rank || 'none') }, z.rank || '–'),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, z.label),
+        h('span', { class: 'row-sub' }, !z.rank ? 'Pas encore évalué' : z.next
+          ? `${z.next.rank} : 1RM ${fmt(L.roundKg(z.next.kg1rm), 1)} kg ≈ ${fmt(L.roundKg(z.next.kg1rm / (1 + 8 / 30)), 1)} kg × 8 — ${z.ex}`
+          : `Rang max atteint — ${z.ex}`)),
+      z.rank ? h('span', { class: 'lvl-bar' }, h('span', { style: { width: `${((z.score % 1) || (z.score >= 5 ? 1 : 0)) * 100}%` } })) : null))),
+    h('p', { class: 'hint' }, 'Rangs calculés sur ton meilleur 1RM estimé des 120 derniers jours, rapporté à ton poids de corps, avec des barèmes de force indicatifs. Seuls les exos de la bibliothèque comptent (les machines varient selon les salles).'),
+    Section('Meilleures perfs', null, Records(p)),
   ];
 }
 function WorkoutHistory() {
   const ws = mine(db.workouts).sort(byDateDesc);
   if (!ws.length) return Empty('dumbbell', 'Aucune séance pour l’instant. Lance-toi !');
   return h('div', { class: 'list' }, ws.map((w) => Row({ ic: 'dumbbell', tone: 'lime', title: w.name || 'Séance',
-    sub: `${fmtDate(w.date)} · ${w.items.map((i) => L.getEx(db, i.exId).name).slice(0, 3).join(', ')}${w.items.length > 3 ? '…' : ''}`,
+    sub: `${fmtDate(w.date)}${L.isTired(w.readiness?.level) ? ' · fatigué' : ''} · ${w.items.map((i) => L.getEx(db, i.exId).name).slice(0, 3).join(', ')}${w.items.length > 3 ? '…' : ''}`,
     right: w.end ? fmtDur((w.end - w.start) / 1000) : null, onclick: () => openWorkoutDetail(w) })));
 }
 function startWorkoutFlow() {
@@ -286,17 +420,45 @@ function createWorkout(src) {
   const p = me();
   db.activeWorkout = { id: uid(), pid: p.id, date: todayISO(), start: Date.now(), end: null,
     name: src?.name || `Séance du ${fmtDate(todayISO())}`, notes: '',
-    items: (src?.items || []).map((it) => ({ exId: it.exId, sets: planSets(p.id, it.exId, it.sets.length || 3) })) };
+    readiness: null,
+    items: (src?.items || []).map((it) => ({ exId: it.exId, sets: planSets(p.id, it.exId, it.sets.length || 3), ...(it.group ? { group: it.group } : {}) })) };
   save(); closeAllSheets();
   ui.tab === 'muscu' ? render() : go('muscu');
+  setTimeout(() => openReadiness(db.activeWorkout), 300);
 }
+// ---------- Forme du jour ----------
+function openReadiness(target, after) {
+  if (!target) return;
+  const r = target.readiness ? { level: target.readiness.level, tags: [...target.readiness.tags] } : { level: null, tags: [] };
+  openSheet('Comment tu te sens aujourd’hui ?', (sh) => [
+    h('p', { class: 'muted small' }, 'Ta forme avant la séance. Un jour de fatigue, une baisse de perf ne sera pas comptée comme une régression (et le Big en tiendra compte).'),
+    h('div', { class: 'form-levels' }, L.READINESS.map(([v, lab]) => h('button', { class: 'form-lvl r' + v + (r.level === v ? ' on' : ''), type: 'button', 'aria-pressed': String(r.level === v),
+      onclick: () => { r.level = v; sh.refresh(); } }, h('span', { class: 'form-dot' }), lab))),
+    h('p', { class: 'label' }, 'Pourquoi ? (facultatif)'),
+    h('div', { class: 'chips wrap' }, L.FORM_TAGS.map((t) => h('button', { class: 'chip-btn' + (r.tags.includes(t) ? ' on' : ''), type: 'button',
+      onclick: () => { r.tags = r.tags.includes(t) ? r.tags.filter((x) => x !== t) : [...r.tags, t]; sh.refresh(); } }, t))),
+    h('div', { class: 'row2' }, Btn('Passer', () => closeSheet(sh), 'ghost'),
+      Btn('Valider', () => {
+        if (!r.level) return toast('Choisis ton niveau de forme');
+        target.readiness = r; save(); closeSheet(sh); render(); after?.();
+      }, 'primary lime', 'check')),
+  ]);
+}
+const FormChip = (target, onEdit) => {
+  const r = target.readiness;
+  return h('button', { class: 'form-chip' + (r ? ' r' + r.level : ''), type: 'button', onclick: onEdit },
+    h('span', { class: 'form-dot' }), r ? L.formLabel(r) : 'Forme du jour : à renseigner', icon('edit', 14));
+};
 function WorkoutView(p) {
   const w = db.activeWorkout;
   return [
     h('div', { class: 'wk-head' },
       h('p', { class: 'eyebrow lime-t' }, h('span', { class: 'live-dot' }), 'En cours · ', h('span', { dataset: { since: String(w.start) } }, fmtDur((Date.now() - w.start) / 1000))),
-      h('input', { class: 'title-input', value: w.name, maxLength: 60, 'aria-label': 'Nom de la séance', oninput: (e) => { w.name = e.target.value; save(); } })),
-    w.items.length ? w.items.map((it, i) => ExerciseCard(p, w, it, i)) : Empty('dumbbell', 'Ajoute ton premier exercice.'),
+      h('input', { class: 'title-input', value: w.name, maxLength: 60, 'aria-label': 'Nom de la séance', oninput: (e) => { w.name = e.target.value; save(); } }),
+      FormChip(w, () => openReadiness(w))),
+    L.isTired(w.readiness?.level) ? h('p', { class: 'tired-note' }, icon('info', 16),
+      'Jour de fatigue : vise de maintenir tes charges, sans forcer. Si tu fais moins bien, ce ne sera pas compté comme une régression.') : null,
+    w.items.length ? groupedCards(w, (it, i) => ExerciseCard(p, w, it, i)) : Empty('dumbbell', 'Ajoute ton premier exercice.'),
     Btn('Ajouter un exercice', () => openExercisePicker((exId) => { w.items.push({ exId, sets: planSets(p.id, exId) }); save(); render(); }), 'ghost wide dashed', 'plus'),
     h('div', { class: 'wk-foot' }, Btn('Abandonner', cancelWorkout, 'danger-ghost'), Btn('Terminer la séance', finishWorkout, 'primary lime', 'check')),
   ];
@@ -313,14 +475,28 @@ function ExerciseCard(p, w, it, idx) {
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Options de l’exercice', onclick: () => exerciseMenu(w, idx) }, icon('dots'))),
     (() => {
       const bp = bigPlanFor(p.id, it.exId);
-      return bp ? Suggestion({ kind: 'big', title: 'Plan du Big', target: planTarget(bp.sets), why: bp.note || 'Préparé par le Big à la fin de ta dernière séance.', algo: sg }, H[0]) : Suggestion(sg, H[0]);
+      return SuggestionCompact(bp ? { kind: 'big', title: 'Plan du Big', target: planTarget(bp.sets), why: bp.note || 'Préparé par le Big à la fin de ta dernière séance.', algo: sg } : sg, it.exId);
     })(),
     h('div', { class: 'sets' },
-      h('div', { class: 'set-row head' }, h('span', {}, 'Série'), h('span', {}, L.loadShort(ex.load)), h('span', {}, 'Reps'), h('span', {}, 'Ressenti'), h('span', {})),
-      it.sets.map((s, si) => SetRow(ex, it, s, si, best))),
+      h('div', { class: 'set-row head' }, h('span', {}, '#'),
+        h('span', {}, H[0] ? `Préc. ${H[0].date.slice(8)}/${H[0].date.slice(5, 7)}` : 'Précédent'),
+        h('span', {}, L.loadShort(ex.load)), h('span', {}, 'Reps'), h('span', {})),
+      it.sets.map((s, si) => SetRow(ex, it, s, si, best, H[0]?.sets[si]))),
+    H[0] && L.isTired(H[0].form) ? h('p', { class: 'prev-note' }, icon('info', 13), ' Séance précédente faite fatigué') : null,
     h('div', { class: 'ex-actions' },
       Btn('Série', () => { const pr = it.sets.at(-1); it.sets.push({ kg: pr?.kg ?? null, reps: pr?.reps ?? null, rpe: null, done: false }); save(); render(); }, 'small ghost', 'plus'),
+      !w.items[idx + 1] || w.items[idx + 1].group !== it.group || !it.group ? Btn('Superset', () => addSuperset(p, w, idx), 'small ghost', 'link') : null,
       it.sets.length > 1 ? Btn('Retirer', () => { it.sets.pop(); save(); render(); }, 'small ghost muted-btn') : null));
+}
+// Objectif en une ligne ; « pourquoi » se déplie au toucher (écran épuré).
+function SuggestionCompact(sg, key) {
+  const ic = { up: 'up', deload: 'down', new: 'flag', hold: 'shield', reps: 'plus', big: 'sparkles' }[sg.kind];
+  const open = ui.openSugg?.has(key);
+  return h('button', { class: 'sugg compact sugg-' + sg.kind + (open ? ' open' : ''), type: 'button', 'aria-expanded': String(!!open),
+    onclick: () => { ui.openSugg = ui.openSugg || new Set(); open ? ui.openSugg.delete(key) : ui.openSugg.add(key); render(); } },
+    h('span', { class: 'sugg-top' }, h('span', { class: 'sugg-chip' }, icon(ic, 14), sg.title), h('strong', {}, sg.target), icon(open ? 'up' : 'down', 15)),
+    open ? h('span', { class: 'sugg-why' }, sg.why) : null,
+    open && sg.algo ? h('span', { class: 'sugg-last' }, `Algorithme seul : ${sg.algo.title} · ${sg.algo.target}`) : null);
 }
 function Suggestion(sg, last) {
   const ic = { up: 'up', deload: 'down', new: 'flag', hold: 'shield', reps: 'plus', big: 'sparkles' }[sg.kind];
@@ -330,19 +506,28 @@ function Suggestion(sg, last) {
     sg.algo ? h('p', { class: 'sugg-last' }, `Algorithme seul : ${sg.algo.title} · ${sg.algo.target}`) : null,
     last ? h('p', { class: 'sugg-last' }, `Dernière fois (${fmtDate(last.date)}) : `, last.sets.map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}`).join(' · ')) : null);
 }
-function SetRow(ex, it, s, si, best) {
+function SetRow(ex, it, s, si, best, prev) {
   const kg = numInput(s.kg, (e) => { s.kg = parseNum(e.target.value); save(); }, { class: 'num', placeholder: '0', 'aria-label': `Charge série ${si + 1}`, enterKeyHint: 'next' });
   const reps = h('input', { class: 'num', inputMode: 'numeric', value: s.reps ?? '', placeholder: '0', autocomplete: 'off', 'aria-label': `Répétitions série ${si + 1}`,
     oninput: (e) => { const n = parseNum(e.target.value); s.reps = n == null ? null : Math.max(0, Math.round(n)); save(); } });
   const f = FEEL.find((x) => x[0] === s.rpe);
-  const rpe = h('button', { class: 'feel' + (f ? ' f' + f[0] : ''), type: 'button', 'aria-label': `Ressenti série ${si + 1} : ${f ? f[1] : 'non renseigné'}`, onclick: () => openFeel(s) }, f ? f[2] : '–');
-  return h('div', { class: 'set-row' + (s.done ? ' done' : '') }, h('span', { class: 'idx' }, String(si + 1)), kg, reps, rpe,
+  // Numéro de série = pastille du ressenti (couleur) ; on la touche pour le changer.
+  const idx = h('button', { class: 'idx-btn' + (f ? ' f' + f[0] : ''), type: 'button', 'aria-label': `Série ${si + 1}, ressenti : ${f ? f[1] : 'non renseigné'}`, onclick: () => openFeel(s) }, String(si + 1));
+  // Ce que tu as fait la dernière fois sur cette série ; un toucher recopie les valeurs.
+  const prevBtn = prev ? h('button', { class: 'prev', type: 'button', 'aria-label': `Séance précédente : ${fmt(prev.kg || 0, 2)} kg × ${prev.reps}. Toucher pour recopier`,
+    onclick: () => { s.kg = prev.kg || 0; s.reps = prev.reps; save(); render(); } }, `${fmt(prev.kg || 0, 2)} × ${prev.reps}`) : h('span', { class: 'prev none' }, '–');
+  return h('div', { class: 'set-row' + (s.done ? ' done' : '') }, idx, prevBtn, kg, reps,
     h('button', { class: 'check' + (s.done ? ' on' : ''), type: 'button', 'aria-label': s.done ? 'Annuler la validation' : 'Valider la série',
       onclick: () => {
         if (!s.done) {
           if (!s.reps) return toast('Indique le nombre de reps');
           s.done = true;
-          startRest(db.settings.rest);
+          const w = db.activeWorkout, i = w ? w.items.indexOf(it) : -1, nx = w?.items[i + 1];
+          if (it.group && nx && nx.group === it.group) {
+            // Superset : pas de repos, on enchaîne directement avec l'exo suivant
+            toast(`Enchaîne : ${L.getEx(db, nx.exId).name}`);
+            setTimeout(() => document.querySelectorAll('.ex-card')[i + 1]?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+          } else startRest(db.settings.rest);
           if (s.rpe == null && db.settings.askFeel) setTimeout(() => openFeel(s, true), 250);
           const e = L.e1rm(s.kg || 0, s.reps);
           if (best > 0 && (s.kg || 0) > 0 && e > best + 0.01) toast(`Record ! 1RM estimé ${fmt(e)} kg`, 'pr');
@@ -372,10 +557,52 @@ function openFeel(set, auto = false) {
 function exerciseMenu(w, idx) {
   const it = w.items[idx];
   const sh = openSheet(L.getEx(db, it.exId).name, () => [h('div', { class: 'list' },
-    idx > 0 ? Row({ ic: 'up', title: 'Monter', onclick: () => { [w.items[idx - 1], w.items[idx]] = [w.items[idx], w.items[idx - 1]]; save(); closeSheet(sh); render(); } }) : null,
-    idx < w.items.length - 1 ? Row({ ic: 'down', title: 'Descendre', onclick: () => { [w.items[idx + 1], w.items[idx]] = [w.items[idx], w.items[idx + 1]]; save(); closeSheet(sh); render(); } }) : null,
+    idx < w.items.length - 1 && !(it.group && w.items[idx + 1].group === it.group) ? Row({ ic: 'link', tone: 'lime', title: 'Enchaîner avec l’exo suivant (superset)',
+      onclick: () => { const g = it.group || w.items[idx + 1].group || Math.random().toString(36).slice(2, 8); it.group = g; w.items[idx + 1].group = g; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
+    it.group ? Row({ ic: 'x', title: 'Sortir du superset', onclick: () => { delete it.group; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
+    idx > 0 ? Row({ ic: 'up', title: 'Monter', onclick: () => { delete it.group; [w.items[idx - 1], w.items[idx]] = [w.items[idx], w.items[idx - 1]]; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
+    idx < w.items.length - 1 ? Row({ ic: 'down', title: 'Descendre', onclick: () => { delete it.group; [w.items[idx + 1], w.items[idx]] = [w.items[idx], w.items[idx + 1]]; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
     Row({ ic: 'calendar', title: 'Historique & réglages de l’exercice', onclick: () => { closeSheet(sh); openExerciseDetail(it.exId); } }),
-    Row({ ic: 'trash', tone: 'red', title: 'Retirer de la séance', onclick: () => { w.items.splice(idx, 1); save(); closeSheet(sh); render(); } }))]);
+    Row({ ic: 'trash', tone: 'red', title: 'Retirer de la séance', onclick: () => { w.items.splice(idx, 1); cleanGroups(w); save(); closeSheet(sh); render(); } }))]);
+}
+// ---------- Supersets ----------
+// Un groupe = des exos CONSÉCUTIFS qui partagent le même « group ». Un groupe d'un seul exo est dissous.
+function cleanGroups(w) {
+  w.items.forEach((it, i) => {
+    if (!it.group) return;
+    const prev = w.items[i - 1], next = w.items[i + 1];
+    if (prev?.group !== it.group && next?.group !== it.group) delete it.group;
+  });
+}
+function addSuperset(p, w, idx) {
+  openExercisePicker((exId) => {
+    const it = w.items[idx];
+    const g = it.group || Math.random().toString(36).slice(2, 8);
+    it.group = g;
+    // on insère après le dernier exo du groupe
+    let at = idx + 1;
+    while (w.items[at] && w.items[at].group === g) at++;
+    w.items.splice(at, 0, { exId, group: g, sets: planSets(p.id, exId, it.sets.length) });
+    save(); render();
+  });
+}
+const groupName = (n) => (n === 2 ? 'Superset' : n === 3 ? 'Triset' : 'Circuit');
+// Regroupe visuellement les cartes d'un même superset.
+function groupedCards(w, card) {
+  const out = [];
+  for (let i = 0; i < w.items.length;) {
+    const g = w.items[i].group;
+    let j = i + 1;
+    while (g && w.items[j]?.group === g) j++;
+    if (j - i > 1) {
+      out.push(h('div', { class: 'superset' },
+        h('div', { class: 'superset-head' }, icon('link', 15), h('strong', {}, `${groupName(j - i)} · ${j - i} exos`),
+          h('span', { class: 'muted small' }, 'enchaîne sans repos, repos après le dernier')),
+        w.items.slice(i, j).map((it, k) => card(it, i + k))));
+    } else out.push(card(w.items[i], i));
+    i = j;
+  }
+  return out;
 }
 async function cancelWorkout() {
   if (!(await confirmSheet('Abandonner cette séance ? Les séries saisies seront perdues.', 'Abandonner', true))) return;
@@ -383,7 +610,7 @@ async function cancelWorkout() {
 }
 async function finishWorkout() {
   const w = db.activeWorkout;
-  const items = w.items.map((it) => ({ exId: it.exId, sets: it.sets.filter((s) => s.done && s.reps > 0) })).filter((it) => it.sets.length);
+  const items = w.items.map((it) => ({ exId: it.exId, sets: it.sets.filter((s) => s.done && s.reps > 0), ...(it.group ? { group: it.group } : {}) })).filter((it) => it.sets.length);
   if (!items.length) {
     if (await confirmSheet('Aucune série validée (bouton ✓). Abandonner la séance ?', 'Abandonner', true)) { db.activeWorkout = null; save(); render(); }
     return;
@@ -395,6 +622,7 @@ async function finishWorkout() {
     if (prev > 0 && now > prev + 0.01) prs.push({ name: L.getEx(db, it.exId).name, now, d: now - prev });
   }
   const done = { ...w, items, end: Date.now() };
+  cleanGroups(done);
   db.workouts.push(done);
   db.activeWorkout = null; rest = null;
   save(); render();
@@ -462,6 +690,7 @@ function DebriefCard(w, full = false) {
 function openWorkoutDetail(w) {
   const sh = openSheet(w.name || 'Séance', () => [
     h('p', { class: 'muted' }, `${fmtDateLong(w.date)}${w.end ? ' · ' + fmtDur((w.end - w.start) / 1000) : ''} · ${fmt(workoutVolume(w) / 1000, 2)} t soulevées`),
+    FormChip(w, () => openReadiness(w, () => sh.refresh())),
     w.items.map((it) => {
       const ex = L.getEx(db, it.exId);
       return h('div', { class: 'card tight' }, h('h3', {}, ex.name),
@@ -564,7 +793,8 @@ function openExerciseDetail(exId) {
     H.length >= 2 ? h('div', { class: 'card tight' }, h('p', { class: 'label' }, ex.equip === 'pdc' ? 'Répétitions totales' : '1RM estimé (kg)'),
       lineChart({ series: [{ points: H.map((x) => ({ date: x.date, v: ex.equip === 'pdc' ? x.reps : x.e1rm })), color: '#c8f031', area: true, dots: true }] })) : null,
     H.length ? Section('Historique', null, h('div', { class: 'list compact' }, H.slice(0, 20).map((x) =>
-      h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(x.date)), h('span', {}, x.sets.map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}`).join(' · ')))))) : null,
+      h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(x.date)), h('span', {}, x.sets.map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}`).join(' · ')),
+        L.isTired(x.form) ? h('span', { class: 'tag yellow' }, 'fatigué') : null)))) : null,
     Section('Réglages de progression', null, ProgFields(e),
       Btn('Enregistrer', () => {
         const pr = cleanProg(e);
@@ -670,6 +900,7 @@ function openSprintSession(s) {
     return [
       h('div', { class: 'sess-meta' }, h('span', { class: 'tag orange' }, L.SPRINT_TYPES[s.type].label), h('span', {}, fmtDateLong(s.date)),
         h('span', { class: 'tag ' + (s.status === 'done' ? 'green' : '') }, s.status === 'done' ? 'Faite' : 'Prévue')),
+      FormChip(s, () => openReadiness(s, () => sh.refresh())),
       s.warmup ? h('details', { class: 'card tight' }, h('summary', {}, 'Échauffement'), h('p', { class: 'pre' }, s.warmup)) : null,
       s.blocks.map((b, bi) => {
         const ref = L.refTime(pbs, b);
@@ -869,14 +1100,14 @@ function ReminderPanel(p) {
   return [
     h('div', { class: 'card' },
       h('div', { class: 'toggle-row' }, h('div', {}, h('h3', {}, 'Rappel pesée + tour de taille'), h('p', { class: 'muted small' }, r.on && nextDay ? `Prochain : ${relDay(nextDay)} à ${r.time}` : 'Désactivé')),
-        h('button', { class: 'switch' + (r.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': 'Activer les rappels', onclick: () => { r.on = !r.on; save(); render(); } }, h('span', {}))),
+        h('button', { class: 'switch' + (r.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': 'Activer les rappels', onclick: () => { r.on = !r.on; save(); render(); pushResync(); } }, h('span', {}))),
       h('p', { class: 'label mt' }, 'Jours'),
       h('div', { class: 'days' }, DAY_ORDER.map((d) => h('button', { class: 'day' + (r.days.includes(d) ? ' on' : ''), type: 'button', 'aria-pressed': String(r.days.includes(d)),
-        onclick: () => { r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d]; save(); render(); } }, DAYS[d]))),
-      Field('Heure', h('input', { class: 'input', type: 'time', value: r.time, onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { r.time = e.target.value; save(); render(); } } }))),
+        onclick: () => { r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d]; save(); render(); pushResync(); } }, DAYS[d]))),
+      Field('Heure', h('input', { class: 'input', type: 'time', value: r.time, onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { r.time = e.target.value; save(); render(); pushResync(); } } }))),
     h('div', { class: 'card' },
       h('h3', {}, icon('calendar', 18), ' Recevoir les notifications'),
-      h('p', { class: 'muted small' }, 'Une appli web hébergée gratuitement ne peut pas envoyer de notification quand elle est fermée (il faudrait un serveur). La solution fiable et gratuite : ajouter le rappel récurrent à l’agenda de ton téléphone, qui te notifiera à l’heure choisie. Dans l’appli, une bannière te le rappelle aussi les jours de pesée.'),
+      h('p', { class: 'muted small' }, db.settings.push ? 'Notifications activées : tu seras prévenu aux jours et à l’heure ci-dessus, même appli fermée.' : 'Le plus simple : active les notifications dans Réglages → Notifications (via ton relais). Sinon, ajoute le rappel récurrent à l’agenda de ton téléphone.'),
       Btn('Ajouter à mon agenda (.ics)', () => exportICS(p), 'primary wide blue', 'download'),
       h('p', { class: 'hint' }, 'iPhone : ouvre le fichier puis « Ajouter tout ». Android : ouvre-le avec Google Agenda.')),
   ];
@@ -1006,6 +1237,7 @@ function createProfile(f) {
   db.profiles.push(p); db.active = p.id;
   if (f.kg != null) db.weights.push({ id: uid(), pid: p.id, date: todayISO(), kg: f.kg });
   save();
+  scheduleSync(2000);
 }
 function openProfileForm(p) {
   const f = p ? { ...p } : newProfileDraft();
@@ -1019,6 +1251,24 @@ function openProfileForm(p) {
     }, 'primary wide lime', 'check')];
   }, { full: true });
 }
+function restoreWithCode() {
+  const f = { v: '' };
+  const sh = openSheet('Retrouver mes données', () => [
+    h('p', { class: 'muted small' }, 'Entre ton code perso (la partie après « #acces= » de ton lien). Tes stats sauvegardées reviennent sur ce téléphone.'),
+    Field('Code perso', h('input', { class: 'input', type: 'password', autocomplete: 'off', oninput: (e) => { f.v = e.target.value.trim().replace(/^.*#acces=/, ''); } })),
+    Btn('Récupérer mes données', async (e) => {
+      if (!/^[A-Za-z0-9_-]{8,100}$/.test(f.v)) return toast('Code invalide');
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      db.settings.accessCode = f.v; S.save(); syncChecked = false; syncErr = '';
+      await checkSync();
+      if (db.profiles.length) { closeAllSheets(); render(); return; }
+      toast(syncErr || 'Aucune sauvegarde trouvée pour ce code');
+      if (syncErr) { db.settings.accessCode = ''; S.save(); }
+      btn.disabled = false;
+    }, 'primary wide violet', 'download'),
+  ]);
+}
 function renderOnboarding() {
   const f = newProfileDraft();
   const draw = () => root.replaceChildren(h('div', { class: 'onboard' },
@@ -1026,7 +1276,8 @@ function renderOnboarding() {
     h('div', { class: 'card' }, (f._r = draw, ProfileFields(f, true)),
       Btn('C’est parti', () => { if (!validProfile(f)) return; createProfile(f); render(); }, 'primary wide lime', 'right')),
     h('p', { class: 'hint center' }, icon('shield', 14), ' Tes données restent sur ce téléphone. Aucun compte, aucun serveur.'),
-    Btn('Restaurer une sauvegarde', importData, 'ghost wide', 'upload')));
+    BIG_PROXY_URL ? Btn('J’ai déjà mes données (code perso)', restoreWithCode, 'primary wide violet', 'download') : null,
+    Btn('Restaurer depuis un fichier', importData, 'ghost wide', 'upload')));
   draw();
 }
 function openSettings() {
@@ -1037,6 +1288,7 @@ function openSettings() {
           h('span', { class: 'avatar sm', style: { '--c': p.color } }, p.name.charAt(0).toUpperCase()), h('span', {}, p.name), p.id === db.active ? h('span', { class: 'tag green' }, 'Actif') : null),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Modifier', onclick: () => openProfileForm(p) }, icon('edit', 17)),
         db.profiles.length > 1 ? h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Supprimer le profil', onclick: () => deleteProfile(p, sh) }, icon('trash', 17)) : null)))),
+    Section('Notifications', null, NotifCard(sh)),
     Section('Séance', null,
       Field('Repos par défaut entre les séries', Chips([[60, '1 min'], [90, '1 min 30'], [120, '2 min'], [180, '3 min'], [240, '4 min']], db.settings.rest, (v) => { db.settings.rest = v; save(); sh.refresh(); }, 'wrap')),
       'Notification' in window ? Btn(Notification.permission === 'granted' ? 'Notifications activées ✓' : 'Activer les notifications (fin de repos)', async () => {
@@ -1086,6 +1338,49 @@ function SyncCard(sh) {
       try { await navigator.clipboard.writeText(personalLink()); toast('Lien copié : garde-le pour toi'); } catch { openSheet('Ton lien perso', () => [h('textarea', { class: 'input', rows: 3, readOnly: true, value: personalLink() })]); }
     }, 'ghost wide', 'copy'),
     h('p', { class: 'hint' }, '⚠️ Ce lien = accès à tes données et au Big. Ne le partage pas.'));
+}
+// ---------- Notifications ----------
+const pushSchedule = (p) => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris',
+  weekly: { on: p.weekly.on, time: p.weekly.time }, weigh: { on: p.remind.on, days: p.remind.days, time: p.remind.time } });
+let pushTimer = 0;
+function pushResync() {
+  if (!db.settings.push || !Y.syncAvailable(db)) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => P.update(db.settings.accessCode, pushSchedule(me())).catch((e) => toast(e.message)), 1500);
+}
+function NotifCard(sh) {
+  const p = me();
+  if (!Y.syncAvailable(db)) {
+    return h('div', { class: 'card tight' }, h('h3', {}, icon('bell', 18), ' Notifications'),
+      h('p', { class: 'muted small' }, 'Disponibles une fois le Big connecté avec ton code (elles passent par ton relais).'));
+  }
+  if (P.isIOS() && !P.isStandalone()) {
+    return h('div', { class: 'card tight' }, h('h3', {}, icon('bell', 18), ' Notifications'),
+      h('p', { class: 'muted small' }, 'Sur iPhone, les notifications ne marchent que depuis l’appli installée : Safari → Partager → « Sur l’écran d’accueil », puis ouvre Fonte depuis son icône et reviens ici.'));
+  }
+  const on = db.settings.push;
+  const toggle = async () => {
+    try {
+      if (on) { await P.disable(db.settings.accessCode); db.settings.push = false; toast('Notifications désactivées'); }
+      else { await P.enable(db.settings.accessCode, pushSchedule(p)); db.settings.push = true; toast('Notifications activées 🔔'); }
+      S.save();
+    } catch (e) { toast(e.message || 'Impossible d’activer les notifications'); }
+    sh.refresh();
+  };
+  const dayTxt = DAY_ORDER.filter((d) => p.remind.days.includes(d)).map((d) => ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][d]).join(', ');
+  return h('div', { class: 'card tight' },
+    h('div', { class: 'toggle-row' }, h('div', {}, h('h3', {}, icon('bell', 18), ' Notifications'), h('p', { class: 'muted small' }, on ? 'Actives sur ce téléphone' : 'Même quand l’appli est fermée')),
+      h('button', { class: 'switch' + (on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': 'Notifications', onclick: toggle }, h('span', {}))),
+    on ? [
+      h('div', { class: 'toggle-row sub' }, h('div', {}, h('strong', {}, 'Bilan du dimanche'), h('p', { class: 'muted small' }, 'Muscles travaillés et rangs de la semaine')),
+        h('input', { class: 'input xs time', type: 'time', value: p.weekly.time, 'aria-label': 'Heure du bilan', onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { p.weekly.time = e.target.value; save(); pushResync(); } } }),
+        h('button', { class: 'switch' + (p.weekly.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(p.weekly.on), 'aria-label': 'Bilan du dimanche',
+          onclick: () => { p.weekly.on = !p.weekly.on; save(); pushResync(); sh.refresh(); } }, h('span', {}))),
+      h('div', { class: 'toggle-row sub' }, h('div', {}, h('strong', {}, 'Pesée + tour de taille'), h('p', { class: 'muted small' }, p.remind.on ? `${dayTxt} à ${p.remind.time} · à régler dans Corps → Rappels` : 'Désactivé')),
+        h('button', { class: 'switch' + (p.remind.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(p.remind.on), 'aria-label': 'Rappels de pesée',
+          onclick: () => { p.remind.on = !p.remind.on; save(); pushResync(); sh.refresh(); } }, h('span', {}))),
+      Btn('Envoyer une notification de test', async () => { try { await P.test(db.settings.accessCode); toast('Envoyée : elle arrive dans quelques secondes'); } catch (e) { toast(e.message); } }, 'ghost wide small', 'bell'),
+    ] : null);
 }
 // ---------- Synchronisation ----------
 function scheduleSync(delay = 20000) {
@@ -1224,6 +1519,7 @@ function start() {
   if (pendingCode) { db.settings.accessCode = pendingCode; pendingCode = null; S.save(); setTimeout(() => toast('Connecté avec ton lien perso 💪'), 600); }
   ui.tab = location.hash.slice(1) || 'home';
   if (!TABS.some((t) => t[0] === ui.tab)) ui.tab = 'home';
+  if (db.profiles.length) handleSpecialHash();
   render();
   checkSync();
 }

@@ -40,6 +40,18 @@ Chaque exo a une fourchette de reps (ex. 6–10 au développé couché) et un in
 
 Fourchette et incrément modifiables : Muscu → Exercices → touche l'exo.
 
+### Séance précédente & forme du jour
+- Chaque série affiche ce que tu as fait **la dernière fois** sur cet exo (colonne « Préc. ») : touche-la pour recopier charge et reps.
+- L'objectif du jour tient sur une ligne ; touche-le pour voir le « pourquoi ».
+- Au début de chaque séance (muscu ou sprint), l'appli demande ta **forme du jour** (Épuisé → Au top) et, si tu veux, pourquoi (peu dormi, fatigue nerveuse, courbatures…). Une séance faite **fatigué** ne compte pas comme une régression : la progression se base sur ta dernière séance en forme normale, et le Big relativise.
+
+### Supersets / bisets
+Sur la carte d'un exo : **« Superset »** → choisis l'exo à enchaîner (ou menu ••• → « Enchaîner avec l'exo suivant »). Les exos liés sont regroupés ; quand tu valides une série du premier, l'appli t'envoie directement au suivant **sans lancer le repos**. Le repos démarre après le dernier exo du superset.
+
+### Semaine & Niveau (onglet Muscu)
+- **Semaine** : séries de travail par muscle (repère 10–20 séries / muscle / semaine), séances muscu et sprint, et le **bilan de la semaine** (rangs gagnés, muscles oubliés, avis du Big). Le dimanche soir et le lundi, une bannière te le propose sur l'accueil.
+- **Niveau** : ton **polygone de force** sur 7 groupes (pecs, dos, épaules, biceps, triceps, quadris, ischios/fessiers) avec un rang **D → C → B → A → S** par muscle et un rang global. Calculé sur ton meilleur 1RM estimé (120 derniers jours) rapporté à ton poids de corps, avec des barèmes de force indicatifs. Chaque muscle indique ce qu'il faut soulever pour passer au rang suivant.
+
 ### Le ressenti (RPE)
 Après chaque série validée, l'appli te demande comment tu te sens : **Facile** (4+ reps en réserve), **Correct** (3), **Dur** (2), **Très dur** (1), **À fond** (échec). Désactivable dans les réglages. Il sert à l'appli (un palier atteint « à fond » est consolidé avant de monter) et au Big.
 
@@ -101,7 +113,18 @@ Et c'est tout : chaque téléphone connecté avec son code se sauvegarde automat
 - Réglages → Sauvegarde : état, « Sauvegarder » / « Récupérer », « Copier mon lien perso ».
 - Le fichier d'export (Réglages → Exporter) reste dispo en plus : range-le dans Fichiers / iCloud Drive / Google Drive.
 
-### e. Garder la main sur le coût
+### e. Activer les notifications (bilan du dimanche + pesées)
+Ça passe aussi par ton relais (il faut que la sauvegarde cloud, étape d, soit faite).
+1. Remplace le code du worker par la nouvelle version de `worker/worker.js` → **Deploy**.
+2. Sur le worker : **Settings → Triggers → Cron Triggers → Add** (parfois affiché « Trigger Events ») → expression **`*/15 * * * *`** (toutes les 15 min) → **Add**. La prise en compte peut prendre jusqu'à 15 min.
+3. Sur le téléphone : **Réglages → Notifications → activer**.
+   - **iPhone** : uniquement depuis l'appli **ajoutée à l'écran d'accueil** (Safari → Partager → Sur l'écran d'accueil), iOS 16.4 ou plus récent. Ouvre-la depuis son icône, puis active.
+   - **Android** : marche dans Chrome, installée ou non.
+4. « Envoyer une notification de test » pour vérifier.
+
+Tu reçois : le **bilan de la semaine** le dimanche (19 h par défaut, réglable) et les **rappels de pesée** aux jours/heure choisis dans Corps → Rappels. Les clés de notification sont créées automatiquement par le relais et les messages sont chiffrés de bout en bout (seul ton téléphone peut les lire). La notif ne contient aucune donnée perso : le détail du bilan est calculé sur ton téléphone quand tu l'ouvres.
+
+### f. Garder la main sur le coût
 - **Fixe une limite de dépense mensuelle** sur console.anthropic.com (ex. 5 €) : c'est ton filet de sécurité.
 - Le relais plafonne chaque réponse (1 600 tokens) : de l'ordre de quelques centimes par question avec Sonnet.
 - Couper l'accès de quelqu'un : retire son code de `ACCESS_CODES` → Deploy.
@@ -129,7 +152,7 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/logic.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.2.0` → `fonte-v1.2.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.4.0` → `fonte-v1.4.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
@@ -141,6 +164,7 @@ js/store.js           stockage local, chiffrement, validation
 js/coach.js           le Big (contexte + appel)
 js/config.js          adresse du relais du Big
 js/sync.js            sauvegarde cloud chiffrée
+js/push.js            notifications
 js/charts.js          graphiques SVG
 js/util.js            DOM, icônes, formats
 worker/worker.js      relais Cloudflare (cache la clé API)

@@ -1,6 +1,6 @@
 // Service worker : fonctionnement hors-ligne. N'intercepte QUE les fichiers du site (jamais l'API).
-const CACHE = 'fonte-v1.2.0';
-const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js',
+const CACHE = 'fonte-v1.4.0';
+const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/push.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -20,7 +20,21 @@ self.addEventListener('fetch', (e) => {
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
   );
 });
+// Notifications envoyées par le relais (bilan du dimanche, rappels de pesée)
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() }; }
+  const title = typeof d.title === 'string' ? d.title.slice(0, 80) : 'Fonte & Foulée';
+  const body = typeof d.body === 'string' ? d.body.slice(0, 200) : '';
+  const hash = ['bilan', 'peser'].includes(d.go) ? '#' + d.go : '';
+  e.waitUntil(self.registration.showNotification(title, { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: d.go || 'ff', data: { hash } }));
+});
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => (cs[0] ? cs[0].focus() : self.clients.openWindow('./'))));
+  const url = self.registration.scope + (e.notification.data?.hash || '');
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
+    const c = cs.find((x) => x.url.startsWith(self.registration.scope));
+    if (c) return c.focus().then((w) => (w && e.notification.data?.hash ? w.navigate(url) : w));
+    return self.clients.openWindow(url);
+  }));
 });

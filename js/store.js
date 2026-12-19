@@ -1,6 +1,6 @@
 // Stockage local (localStorage) avec chiffrement optionnel AES-GCM 256.
 // Aucune donnée n'est envoyée à un serveur : tout reste sur le téléphone.
-import { MUSCLES, EQUIP, MEASURES, COLORS, SPRINT_TYPES, STARTS, LOADS } from './logic.js';
+import { MUSCLES, EQUIP, MEASURES, COLORS, SPRINT_TYPES, STARTS, LOADS, FORM_TAGS, ALL_ZONES } from './logic.js';
 
 const KP = 'ff:data', KE = 'ff:enc', KC = 'ff:corrupt';
 const ITER = 600000; // PBKDF2-SHA256, recommandation OWASP
@@ -99,6 +99,10 @@ function cleanSet(s) {
   if (!s || typeof s !== 'object') return null;
   return { kg: num(s.kg, 0, 1000), reps: int(s.reps, 0, 1000), rpe: num(s.rpe, 5, 10), done: s.done === true };
 }
+function cleanReady(r) {
+  const level = int(r?.level, 1, 5);
+  return level ? { level, tags: Array.isArray(r.tags) ? [...new Set(r.tags.filter((t) => FORM_TAGS.includes(t)))] : [] } : null;
+}
 function cleanWorkout(w) {
   if (!w || typeof w !== 'object') return null;
   const i = id(w.id), pid = id(w.pid), d = date(w.date);
@@ -106,9 +110,12 @@ function cleanWorkout(w) {
   return {
     id: i, pid, date: d, start: num(w.start, 0, 1e14) ?? Date.now(), end: num(w.end, 0, 1e14),
     name: str(w.name, 60), notes: str(w.notes, 1000),
+    readiness: cleanReady(w.readiness),
     items: arr(w.items, (it) => {
       const ex = id(it?.exId);
-      return ex ? { exId: ex, sets: arr(it.sets, cleanSet, 50) } : null;
+      if (!ex) return null;
+      const g = typeof it.group === 'string' && /^[a-z0-9]{1,12}$/.test(it.group) ? it.group : null;
+      return { exId: ex, sets: arr(it.sets, cleanSet, 50), ...(g ? { group: g } : {}) };
     }, 40),
   };
 }
@@ -131,6 +138,7 @@ export function sanitize(o) {
       id: i, name: n, sex: p.sex === 'F' ? 'F' : 'M', birth: date(p.birth), height: num(p.height, 100, 250),
       activity: num(p.activity, 1.2, 2) ?? 1.55, color: oneOf(p.color, COLORS, COLORS[0]),
       remind: { on: p.remind?.on !== false, days, time: /^\d{2}:\d{2}$/.test(p.remind?.time) ? p.remind.time : '08:00' },
+      weekly: { on: p.weekly?.on !== false, time: /^\d{2}:\d{2}$/.test(p.weekly?.time) ? p.weekly.time : '19:00' },
     };
   }, 20);
   d.active = id(o.active);
@@ -149,7 +157,8 @@ export function sanitize(o) {
   d.customEx = arr(o.customEx, (e) => {
     const i = id(e?.id), n = str(e?.name, 60).trim();
     if (!i || !n) return null;
-    return { id: i, name: n, muscle: oneOf(e.muscle, MUSCLES, 'Autre'), equip: oneOf(e.equip, Object.keys(EQUIP), 'machine'), custom: true, ...cleanPrefs(e) };
+    const zone = ALL_ZONES.some((z) => z[0] === e.zone) ? e.zone : null;
+    return { id: i, name: n, muscle: oneOf(e.muscle, MUSCLES, 'Autre'), equip: oneOf(e.equip, Object.keys(EQUIP), 'machine'), custom: true, ...cleanPrefs(e), ...(zone ? { zone } : {}) };
   }, 300);
   if (o.exPrefs && typeof o.exPrefs === 'object') {
     for (const k of Object.keys(o.exPrefs).slice(0, 300)) if (id(k)) d.exPrefs[k] = cleanPrefs(o.exPrefs[k]);
@@ -163,6 +172,7 @@ export function sanitize(o) {
       id: i, pid, date: dt, type: oneOf(s.type, Object.keys(SPRINT_TYPES), 'libre'), title: str(s.title, 60),
       status: s.status === 'done' ? 'done' : 'planned', warmup: str(s.warmup, 1500), notes: str(s.notes, 1500),
       rpe: int(s.rpe, 1, 10),
+      readiness: cleanReady(s.readiness),
       blocks: arr(s.blocks, (b) => {
         const dist = int(b?.dist, 5, 2000), reps = int(b?.reps, 1, 30);
         if (!dist || !reps) return null;
@@ -194,6 +204,8 @@ export function sanitize(o) {
     aiKey: typeof s.aiKey === 'string' && /^[\x21-\x7e]{0,300}$/.test(s.aiKey) ? s.aiKey : '',
     accessCode: typeof s.accessCode === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(s.accessCode) ? s.accessCode : '',
     askFeel: s.askFeel !== false,
+    push: s.push === true,
+    bilanSeen: date(s.bilanSeen),
     aiModel: typeof s.aiModel === 'string' && /^[a-z0-9.-]{1,60}$/.test(s.aiModel) ? s.aiModel : 'claude-sonnet-5-5',
   };
   if (!d.profiles.some((p) => p.id === d.active)) d.active = d.profiles[0]?.id || null;

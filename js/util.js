@@ -68,6 +68,9 @@ const ICONS = {
   flame: ['M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5 1 1.5 2 2 2 2s-1-3 1-7z'],
   info: [circ(12, 12, 9), 'M12 11v6M12 7.5v.5'],
   play: ['M7 4l13 8-13 8z'],
+  link: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
+  chart: ['M4 20V10M10 20V4M16 20v-7M22 20H2'],
+  medal: [circ(12, 15, 5), 'M8.5 11 6 3h4l2 5 2-5h4l-2.5 8'],
 };
 export function icon(name, size = 22) {
   return h('svg:svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',

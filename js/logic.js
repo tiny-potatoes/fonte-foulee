@@ -7,6 +7,11 @@ export const EQUIP = { barre: 'Barre', haltere: 'Haltères', machine: 'Machine',
 export const LOADS = { total: 'Charge totale', bras: 'Par bras', haltere: 'Par haltère', lest: 'Lest ajouté' };
 export const defaultLoad = (equip) => (equip === 'haltere' ? 'haltere' : equip === 'pdc' ? 'lest' : 'total');
 export const loadShort = (load) => ({ bras: 'kg / bras', haltere: 'kg / haltère', lest: 'Lest kg' }[load] || 'kg');
+// Forme du jour (avant la séance)
+export const READINESS = [[1, 'Épuisé'], [2, 'Fatigué'], [3, 'Normal'], [4, 'En forme'], [5, 'Au top']];
+export const FORM_TAGS = ['Peu dormi', 'Fatigue nerveuse', 'Courbatures', 'Stressé', 'Malade / blessé', 'Mal mangé'];
+export const isTired = (lvl) => lvl != null && lvl <= 2;
+export const formLabel = (r) => (r?.level ? READINESS.find((x) => x[0] === r.level)[1] + (r.tags?.length ? ' · ' + r.tags.join(', ').toLowerCase() : '') : null);
 export const COLORS = ['#c8f031', '#ff6a3d', '#4cc9f0', '#a78bfa', '#ffd166', '#3ddc97'];
 export const MEASURES = [
   ['waist', 'Tour de taille'], ['chest', 'Poitrine'], ['shoulders', 'Épaules'], ['arm', 'Bras'],
@@ -73,7 +78,7 @@ export function exHistory(db, pid, exId) {
       if (!sets.length) continue;
       const top = Math.max(...sets.map((s) => s.kg || 0));
       out.push({
-        date: w.date, wid: w.id, sets, top,
+        date: w.date, wid: w.id, sets, top, form: w.readiness?.level ?? null,
         e1rm: Math.max(...sets.map((s) => e1rm(s.kg || 0, s.reps))),
         reps: sets.reduce((a, s) => a + s.reps, 0),
         vol: sets.reduce((a, s) => a + (s.kg || 0) * s.reps, 0),
@@ -98,7 +103,10 @@ export function suggest(db, pid, exId) {
     return { kind: 'new', title: 'Première fois', target: `3 × ${ex.repMin}–${ex.repMax}`, plan: null,
       why: `Choisis une charge qui te permet ${ex.repMin} à ${ex.repMax} reps propres en gardant 1–2 reps en réserve. Ce sera ta référence.` };
   }
-  const last = H[0];
+  // Une séance faite fatigué (forme 1-2) ne sert pas de base et ne compte pas comme une stagnation.
+  const Hn = H.filter((x) => !isTired(x.form));
+  const last = Hn[0] || H[0];
+  const tiredNote = H[0] !== last ? ` (Ta séance du ${H[0].date.slice(8)}/${H[0].date.slice(5, 7)} faite fatigué n'est pas comptée comme une régression : base = séance du ${last.date.slice(8)}/${last.date.slice(5, 7)}.)` : '';
   const top = last.top;
   const atTop = last.sets.filter((s) => (s.kg || 0) === top);
   const n = last.sets.length;
@@ -111,15 +119,15 @@ export function suggest(db, pid, exId) {
     const kg = roundKg(top + inc);
     return { kind: 'up', title: `+${fmt(inc, 2)} kg`, target: `${n} × ${ex.repMin} @ ${kgTxt(kg)}`,
       plan: Array.from({ length: n }, () => ({ kg, reps: ex.repMin })),
-      why: `Toutes tes séries à ${kgTxt(top)} ont atteint ${ex.repMax} reps : palier validé. On monte la charge et on repart à ${ex.repMin} reps.` };
+      why: `Toutes tes séries à ${kgTxt(top)} ont atteint ${ex.repMax} reps : palier validé. On monte la charge et on repart à ${ex.repMin} reps.` + tiredNote };
   }
   if (allMax) {
     return { kind: 'hold', title: 'Consolide', target: `${n} × ${ex.repMax} @ ${kgTxt(top)}`,
       plan: last.sets.map((s) => ({ kg: s.kg || 0, reps: s.reps })),
-      why: `Haut de fourchette atteint mais à l'échec (RPE 10). Refais la même séance avec 1 rep en réserve avant de monter.` };
+      why: `Haut de fourchette atteint mais à l'échec (RPE 10). Refais la même séance avec 1 rep en réserve avant de monter.` + tiredNote };
   }
-  if (H.length >= 3) {
-    const h3 = H.slice(0, 3);
+  if (Hn.length >= 3) {
+    const h3 = Hn.slice(0, 3);
     if (h3.every((x) => x.top === top) && repsAtTop(h3[0]) <= repsAtTop(h3[2])) {
       const kg = Math.max(0, roundTo(top * 0.9, inc));
       return { kind: 'deload', title: 'Décharge −10 %', target: `${n} × ${ex.repMax} @ ${kgTxt(kg)}`,
@@ -129,7 +137,7 @@ export function suggest(db, pid, exId) {
   }
   const plan = last.sets.map((s) => ({ kg: s.kg || 0, reps: (s.kg || 0) === top ? Math.min(s.reps + 1, ex.repMax) : s.reps }));
   return { kind: 'reps', title: '+1 rep', target: `${kgTxt(top)} × ${plan.map((s) => s.reps).join('/')}`, plan,
-    why: `Garde ${kgTxt(top)} et gagne une rep par série. Quand toutes tes séries atteignent ${ex.repMax} reps, la charge montera.` };
+    why: `Garde ${kgTxt(top)} et gagne une rep par série. Quand toutes tes séries atteignent ${ex.repMax} reps, la charge montera.` + tiredNote };
 }
 
 export function bestE1rm(db, pid, exId) {
@@ -266,3 +274,128 @@ export function bodyIndices(M, height, sex) {
       meaning: 'Mesure esthétique de la silhouette en V : l’idéal visé est ≈ 1,618 (nombre d’or). Il monte quand les épaules s’élargissent ou que la taille s’affine. Ce n’est pas un indicateur de santé.' },
   ];
 }
+
+// =====================================================================
+// Zones musculaires, volume hebdo et niveaux (polygone D → S)
+// =====================================================================
+export const ZONES = [
+  ['pecs', 'Pecs'], ['dos', 'Dos'], ['epaules', 'Épaules'], ['biceps', 'Biceps'],
+  ['triceps', 'Triceps'], ['quadris', 'Quadris'], ['ischios', 'Ischios / fessiers'],
+];
+export const EXTRA_ZONES = [['mollets', 'Mollets'], ['abdos', 'Abdos']];
+export const ALL_ZONES = [...ZONES, ...EXTRA_ZONES];
+export const zoneLabel = (z) => ALL_ZONES.find((x) => x[0] === z)?.[1] || 'Autre';
+const MUSCLE_ZONE = { Pectoraux: 'pecs', Dos: 'dos', Épaules: 'epaules', Jambes: 'quadris', Bras: 'biceps', Abdos: 'abdos' };
+
+// Zone + standards de force (1RM estimé ÷ poids de corps, charge TOTALE) pour les rangs C, B, A, S.
+// En dessous de C = rang D. Valeurs indicatives inspirées des barèmes de force usuels (homme ; ×0,65 pour une femme).
+// Pour les exos au poids du corps, la charge = poids de corps + lest.
+const STD = {
+  'p-bench': ['pecs', [0.75, 1.0, 1.35, 1.7]],
+  'p-incline-db': ['pecs', [0.5, 0.7, 0.9, 1.1]],
+  'p-chest-press': ['pecs', [0.7, 1.0, 1.3, 1.6]],
+  'p-pecdeck': ['pecs', [0.5, 0.75, 1.0, 1.25]],
+  'p-dips': ['pecs', [1.1, 1.35, 1.6, 1.9]],
+  'p-pullup': ['dos', [1.0, 1.25, 1.5, 1.75]],
+  'p-latpull': ['dos', [0.6, 0.85, 1.1, 1.35]],
+  'p-row': ['dos', [0.6, 0.85, 1.15, 1.45]],
+  'p-seatedrow': ['dos', [0.6, 0.85, 1.1, 1.35]],
+  'p-deadlift': ['dos', [1.25, 1.75, 2.25, 2.75]],
+  'p-ohp': ['epaules', [0.5, 0.7, 0.9, 1.1]],
+  'p-db-press': ['epaules', [0.4, 0.6, 0.8, 1.0]],
+  'p-lateral': ['epaules', [0.2, 0.3, 0.4, 0.5]],
+  'p-facepull': ['epaules', [0.3, 0.45, 0.6, 0.75]],
+  'p-squat': ['quadris', [1.0, 1.5, 2.0, 2.5]],
+  'p-legpress': ['quadris', [1.75, 2.5, 3.5, 4.5]],
+  'p-bulgarian': ['quadris', [0.4, 0.7, 1.0, 1.3]],
+  'p-legext': ['quadris', [0.6, 0.9, 1.2, 1.5]],
+  'p-rdl': ['ischios', [1.0, 1.4, 1.8, 2.2]],
+  'p-hipthrust': ['ischios', [1.25, 1.75, 2.4, 3.0]],
+  'p-legcurl': ['ischios', [0.5, 0.7, 0.95, 1.2]],
+  'p-curl': ['biceps', [0.35, 0.5, 0.65, 0.8]],
+  'p-curl-db': ['biceps', [0.3, 0.44, 0.6, 0.76]],
+  'p-hammer': ['biceps', [0.34, 0.5, 0.66, 0.84]],
+  'p-pushdown': ['triceps', [0.35, 0.5, 0.7, 0.9]],
+  'p-skull': ['triceps', [0.3, 0.45, 0.6, 0.75]],
+  'p-calf': ['mollets', null],
+  'p-powerclean': ['quadris', null],
+  'p-cablecrunch': ['abdos', null],
+  'p-legraise': ['abdos', null],
+};
+// Charge par défaut prévue par chaque barème (les haltères sont comptés pour la paire)
+const STD_LOAD = (ex) => (ex.equip === 'haltere' ? 'haltere' : ex.equip === 'pdc' ? 'lest' : 'total');
+export const zoneOf = (ex) => ex.zone || STD[ex.id]?.[0] || MUSCLE_ZONE[ex.muscle] || null;
+export const RANKS = ['D', 'C', 'B', 'A', 'S'];
+
+// Charge totale équivalente au barème (par bras / par haltère => ×2 ; poids du corps => + poids).
+function totalLoad(ex, kg, bw) {
+  if (ex.load === 'lest' || ex.equip === 'pdc') return bw + (kg || 0);
+  if (ex.load === 'bras' || ex.load === 'haltere') return (kg || 0) * 2;
+  return kg || 0;
+}
+// Score continu : 0–1 = D, 1–2 = C, 2–3 = B, 3–4 = A, 4–5 = S
+function scoreFromRatio(r, t) {
+  if (r < t[0]) return Math.max(0, r / t[0]);
+  for (let i = 0; i < 3; i++) if (r < t[i + 1]) return 1 + i + (r - t[i]) / (t[i + 1] - t[i]);
+  return Math.min(5, 4 + (r - t[3]) / (t[3] * 0.25));
+}
+export const rankOf = (score) => RANKS[Math.min(4, Math.floor(score))];
+
+// Profil de force à une date donnée (séances jusqu'à asOf, fenêtre de 120 jours).
+export function strengthProfile(db, pid, bw, sex, asOf = todayISO()) {
+  const sexF = sex === 'F' ? 0.65 : 1;
+  const best = {};
+  for (const w of db.workouts) {
+    if (w.pid !== pid || w.date > asOf || daysBetween(w.date, asOf) > 120) continue;
+    for (const it of w.items) {
+      const ex = getEx(db, it.exId);
+      const std = STD[ex.id];
+      if (!std || !std[1]) continue;
+      const t = std[1].map((x) => x * sexF);
+      for (const s of it.sets) {
+        if (!s.done || !s.reps || s.reps > 15) continue; // au-delà de 15 reps, l'estimation du 1RM n'est plus fiable
+        const e = e1rm(totalLoad(ex, s.kg, bw), s.reps);
+        const sc = scoreFromRatio(e / bw, t);
+        const z = std[0];
+        if (!best[z] || sc > best[z].score) best[z] = { score: sc, ex, e1rm: e, t, date: w.date };
+      }
+    }
+  }
+  const zones = ZONES.map(([z, label]) => {
+    const b = best[z];
+    if (!b) return { z, label, score: 0, rank: null };
+    const rank = rankOf(b.score);
+    let next = null;
+    const ri = RANKS.indexOf(rank);
+    if (ri < 4) {
+      const needTotal = b.t[ri] * bw; // seuil du rang suivant (1RM total)
+      let kg = needTotal;
+      if (b.ex.equip === 'pdc' || b.ex.load === 'lest') kg = needTotal - bw;
+      else if (b.ex.load === 'bras' || b.ex.load === 'haltere') kg = needTotal / 2;
+      next = { rank: RANKS[ri + 1], ex: b.ex.name, kg1rm: Math.max(0, kg) };
+    }
+    return { z, label, score: b.score, rank, ex: b.ex.name, date: b.date, next };
+  });
+  const rated = zones.filter((x) => x.rank);
+  const avg = rated.length ? zones.reduce((a, x) => a + x.score, 0) / zones.length : 0;
+  return { zones, overall: rated.length ? rankOf(avg) : null, avg, rated: rated.length };
+}
+
+// Séries de travail par zone pour la semaine qui commence le lundi `ws`.
+export function weeklyVolume(db, pid, ws) {
+  const we = todayISO(new Date(isoToDate(ws).getTime() + 6 * 864e5));
+  const sets = {}, sessions = { muscu: 0, sprint: 0 };
+  for (const w of db.workouts) {
+    if (w.pid !== pid || w.date < ws || w.date > we) continue;
+    sessions.muscu++;
+    for (const it of w.items) {
+      const z = zoneOf(getEx(db, it.exId));
+      if (!z) continue;
+      sets[z] = (sets[z] || 0) + it.sets.filter((s) => s.done).length;
+    }
+  }
+  for (const s of db.sprints) if (s.pid === pid && s.status === 'done' && s.date >= ws && s.date <= we) sessions.sprint++;
+  return { ws, we, sets, sessions };
+}
+// Repère « séries efficaces / semaine » par muscle (fourchette courante en hypertrophie).
+export const VOL_TARGET = [10, 20];
