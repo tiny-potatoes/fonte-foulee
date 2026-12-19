@@ -26,11 +26,13 @@ Chacun installe l'appli sur son propre téléphone ; les données de chacun rest
 
 | Onglet | Contenu |
 |---|---|
-| **Accueil** | Salut + prénom, poids, IMC, séances de la semaine, prochain sprint, actions rapides, bannière les jours de pesée |
-| **Muscu** | Séance : exo, kg, reps, ✓ par série, puis ton **ressenti** (Facile → À fond). Minuteur de repos. **Objectif du jour** par exo. À la fin : **bilan du Big** (comparé à la séance précédente) et **plan de la prochaine séance**, pré-rempli quand tu la lances. Charge par exo : totale, par bras ou par haltère |
-| **Sprint** | **Planification à l'avance** : distances, reps, intensité %, départ, récup conseillée. **Chronos cibles** calculés depuis tes records. Saisie des temps (écart, km/h), records par distance |
-| **Corps** | Fiche profil, **IMC**, poids de forme, métabolisme, dépense. **Poids** (courbe + tendance), **Mensurations** (8 mesures + indices **WHtR**, **RTH** et **Adonis** expliqués), **Rappels** |
-| **Le Big** | Ton coach IA : il connaît toutes tes données et répond à tes questions |
+| **Accueil** | Raccourcis **Fonte**, **Foulée**, **Me peser**, **Mensurations** ; bilan du Big ; **stats depuis le début** (poids soulevé, temps d'entraînement, calories, km, séries) ; activité récente |
+| **Fonte** (muscu) | Séance : exo, kg, reps, ✓ par série, puis ton **ressenti**. Colonne « Préc. » (dernière séance), supersets, objectif du jour (surcharge progressive), forme du jour. Onglets Historique · Semaine · Niveau (polygone D → S) · Exos |
+| **Foulée** | Carnet de sorties : **course à pied, endurance** (distance, durée → allure, D+, FC) ou **fractionné, sprint** (blocs distance × répétitions + chronos). Records : plus longue sortie, meilleure allure, meilleurs chronos par distance |
+| **Corps** | Profil, **IMC**, poids de forme, métabolisme. **Poids** (à jeun ? toilettes ?), **Mensurations** avec **tuto animé** et indices WHtR / RTH / Adonis, **Rappels** |
+| **Le Big** | Ton coach IA (gorille tacleur et strict, ou bienveillant au choix) |
+
+**Apparence** : design épuré façon iOS, **clair / sombre / auto** (Réglages → Apparence).
 
 ### Surcharge progressive (double progression)
 Chaque exo a une fourchette de reps (ex. 6–10 au développé couché) et un incrément (ex. +2,5 kg).
@@ -46,23 +48,26 @@ Fourchette et incrément modifiables : Muscu → Exercices → touche l'exo.
 - Au début de chaque séance (muscu ou sprint), l'appli demande ta **forme du jour** (Épuisé → Au top) et, si tu veux, pourquoi (peu dormi, fatigue nerveuse, courbatures…). Une séance faite **fatigué** ne compte pas comme une régression : la progression se base sur ta dernière séance en forme normale, et le Big relativise.
 
 ### Supersets / bisets
-Sur la carte d'un exo : **« Superset »** → choisis l'exo à enchaîner (ou menu ••• → « Enchaîner avec l'exo suivant »). Les exos liés sont regroupés ; quand tu valides une série du premier, l'appli t'envoie directement au suivant **sans lancer le repos**. Le repos démarre après le dernier exo du superset.
+Sur la carte d'un exo : **« Superset »** → choisis l'exo à enchaîner (ou menu ••• → « Enchaîner avec l'exo suivant »). Les exos liés sont regroupés ; quand tu valides une série du premier, l'appli t'envoie directement au suivant.
 
-### Semaine & Niveau (onglet Muscu)
+### Semaine & Niveau (onglet Fonte)
 - **Semaine** : séries de travail par muscle (repère 10–20 séries / muscle / semaine), séances muscu et sprint, et le **bilan de la semaine** (rangs gagnés, muscles oubliés, avis du Big). Le dimanche soir et le lundi, une bannière te le propose sur l'accueil.
 - **Niveau** : ton **polygone de force** sur 7 groupes (pecs, dos, épaules, biceps, triceps, quadris, ischios/fessiers) avec un rang **D → C → B → A → S** par muscle et un rang global. Calculé sur ton meilleur 1RM estimé (120 derniers jours) rapporté à ton poids de corps, avec des barèmes de force indicatifs. Chaque muscle indique ce qu'il faut soulever pour passer au rang suivant.
 
 ### Le ressenti (RPE)
 Après chaque série validée, l'appli te demande comment tu te sens : **Facile** (4+ reps en réserve), **Correct** (3), **Dur** (2), **Très dur** (1), **À fond** (échec). Désactivable dans les réglages. Il sert à l'appli (un palier atteint « à fond » est consolidé avant de monter) et au Big.
 
-### Sprint : chronos cibles
-- Cible = record ÷ intensité (record 4,25 s à 95 % → cible 4,47 s).
-- Pas de record sur la distance ? Il est **estimé** depuis la distance la plus proche.
-- Récup conseillée : ~1 min / 10 m à intensité max, moins en sous-max.
-- Commence par une séance **« Test chrono »** pour poser tes références.
+### Foulée : noter ses sorties
+- **Course / Endurance** : distance + durée (« 45:30 » ou « 1:05:30 ») → allure et vitesse calculées. Dénivelé et FC moyenne en option.
+- **Fractionné / Sprint** : un ou plusieurs blocs « distance × répétitions », récup en option, chronos de chaque répétition en option. Les meilleurs chronos deviennent tes records par distance.
+- Forme du jour, effort ressenti et notes pour chaque sortie.
+
+### Pesée & mensurations
+- À chaque pesée : **à jeun ?** et **passé aux toilettes ?** Une pesée hors conditions standard est signalée dans l'historique (et le Big en tient compte).
+- Mensurations : bouton **« ? »** à côté de chaque mesure → bonhomme animé qui montre où placer le mètre ruban, avec les consignes.
 
 ### Rappels (pesée + tour de taille 3×/semaine)
-Un site gratuit ne peut pas notifier quand il est fermé. Solution fiable : **Corps → Rappels → « Ajouter à mon agenda (.ics) »** : ton agenda te notifie (lun/mer/ven 8 h par défaut). Dans l'appli, une bannière te le rappelle aussi.
+Choisis les jours et l'heure dans **Corps → Rappels**, puis active les notifications (**Réglages → Notifications**, voir 4.e). Dans l'appli, une bannière te le rappelle aussi les jours de pesée.
 
 ## 4. Le Big (coach IA) : ta clé, personne d'autre
 
@@ -152,7 +157,7 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/logic.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.4.0` → `fonte-v1.4.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.5.0` → `fonte-v1.5.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```

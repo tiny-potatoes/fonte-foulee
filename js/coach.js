@@ -3,8 +3,7 @@
 import { h, todayISO, daysBetween, fmt } from './util.js';
 import * as L from './logic.js';
 
-export const SYSTEM = `Tu es « le Big », le coach de préparation physique de deux potes étudiants. Tu tutoies, tu es motivant et direct, sans en faire trop. Tu es spécialiste de la musculation (hypertrophie/force) et du sprint.
-Tu analyses les données d'entraînement d'un étudiant. Règles :
+const RULES = `Tu analyses les données d'entraînement de deux potes étudiants (musculation + sprint). Règles :
 - Appuie-toi UNIQUEMENT sur les données fournies ; cite des chiffres précis (charges, reps, chronos, dates).
 - Applique les principes de base : surcharge progressive (double progression), récupération, spécificité, gestion de la fatigue entre sprint et jambes.
 - Sois concret : donne des actions claires pour les prochaines séances (charges, reps, distances, récupérations).
@@ -13,13 +12,20 @@ Tu analyses les données d'entraînement d'un étudiant. Règles :
 - Si des données manquent pour conclure, dis-le et indique quoi mesurer.
 - Pas de diagnostic médical ; en cas de douleur, oriente vers un professionnel de santé.
 - Réponds en français, en Markdown simple (titres ##, listes -, **gras**), 350 mots maximum.`;
+const TONES = {
+  tacleur: `Tu es « le Big », un gorille coach de salle old school : strict, exigeant et drôle. Tu tutoies, tu chambres et tu taquines comme un pote coach (« 2 séances cette semaine ? Le canapé t'a eu ? », « Les jambes, c'est en option chez toi ? »). Tu ne laisses rien passer : séances sautées, muscles oubliés, reps bâclées, progression qui traîne. Mais quand il y a un vrai progrès, tu le dis franchement et avec fierté. Une ou deux punchlines courtes par réponse, jamais au détriment de la clarté des conseils.
+Limites absolues : jamais de moquerie sur le corps, le poids, l'apparence ou la santé ; jamais de pression pour s'entraîner blessé, malade ou épuisé. Les jours de fatigue notée, de douleur ou de maladie, tu deviens protecteur et tu lâches du lest.`,
+  cool: `Tu es « le Big », un gorille coach bienveillant et motivant. Tu tutoies, tu encourages, tu restes direct et précis, sans en faire trop.`,
+};
+export const systemFor = (tone) => `${TONES[tone] || TONES.tacleur}\n\n${RULES}`;
+export const SYSTEM = systemFor('tacleur');
 
 export const QUESTIONS = [
   'Fais le bilan de ma progression du dernier mois',
   'Où est-ce que je stagne et pourquoi ?',
   'Propose ma semaine prochaine (muscu + sprint)',
   'Mon poids et mes mensurations vont-ils dans le bon sens ?',
-  'Comment améliorer mes chronos ?',
+  'Comment améliorer ma course et mes chronos ?',
 ];
 
 export function buildContext(db, pid) {
@@ -36,7 +42,7 @@ export function buildContext(db, pid) {
     out.push(`\n## Poids\nDernier : ${fmt(last.kg)} kg (${last.date})${p.height ? `, IMC ${fmt(L.bmi(last.kg, p.height))}` : ''}.`);
     const sl = L.slopePerWeek(recentW.map((w) => ({ date: w.date, v: w.kg })));
     if (sl != null) out.push(`Tendance 90 j : ${fmt(sl, 2)} kg/semaine.`);
-    out.push('Pesées récentes : ' + recentW.slice(-15).map((w) => `${w.date.slice(5)} ${fmt(w.kg)}`).join(' ; '));
+    out.push('Pesées récentes : ' + recentW.slice(-15).map((w) => `${w.date.slice(5)} ${fmt(w.kg)}${w.fasted === false ? ' (après repas)' : ''}${w.toilet === false ? ' (avant toilettes)' : ''}`).join(' ; '));
   }
   const ms = db.measures.filter((m) => m.pid === pid).sort((x, y) => x.date.localeCompare(y.date));
   if (ms.length) {
@@ -83,15 +89,14 @@ export function buildContext(db, pid) {
   const pbs = L.sprintPBs(db, pid);
   const pbl = Object.values(pbs).sort((x, y) => x.dist - y.dist);
   if (pbl.length) out.push('\n## Records sprint\n' + pbl.map((r) => `- ${L.pbLabel(r)} : ${fmt(r.t, 2)} s (${r.date}), ${fmt((r.dist / r.t) * 3.6)} km/h`).join('\n'));
-  const sp = db.sprints.filter((s) => s.pid === pid).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 8);
+  const sp = db.sprints.filter((s) => s.pid === pid).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 10);
   if (sp.length) {
-    out.push('\n## Séances de sprint (récentes et prévues)');
+    out.push('\n## Foulée (sorties récentes)');
     for (const s of sp) {
-      const bl = s.blocks.map((b) => {
-        const t = (b.times || []).filter(Boolean).map((x) => fmt(x, 2)).join('/');
-        return `${b.reps}×${b.dist} m à ${b.int} % (${L.STARTS[b.start]}, récup ${Math.round(L.blockRest(b) / 60 * 10) / 10} min)${t ? ` chronos : ${t} s` : ''}`;
-      }).join(' ; ');
-      out.push(`- ${s.date} ${s.status === 'done' ? 'faite' : 'PRÉVUE'} · ${L.SPRINT_TYPES[s.type].label}${s.rpe ? ` · ressenti ${s.rpe}/10` : ''}${s.readiness ? ` · forme : ${L.formLabel(s.readiness)}` : ''} : ${bl}`);
+      const k = L.kindOf(s);
+      const extra = [s.elev ? `D+ ${s.elev} m` : null, s.hr ? `FC moy ${s.hr}` : null, s.rpe ? `effort ${s.rpe}/10` : null, s.readiness ? `forme : ${L.formLabel(s.readiness)}` : null].filter(Boolean).join(' · ');
+      const times = L.RUN_KINDS[k].mode === 'blocks' ? s.blocks.map((b) => { const t = (b.times || []).filter(Boolean).map((x) => fmt(x, 2)).join('/'); return t ? `${b.dist} m : ${t} s` : null; }).filter(Boolean).join(' ; ') : '';
+      out.push(`- ${s.date} · ${L.RUN_KINDS[k].label}${s.status !== 'done' ? ' (non complétée)' : ''} : ${L.runSummary(s)}${times ? ` (${times})` : ''}${extra ? ` · ${extra}` : ''}`);
     }
   }
   if (out.length < 3) out.push('\n(Pas encore de données d’entraînement enregistrées.)');
@@ -165,18 +170,18 @@ export function parseDebrief(text, db, w) {
   return { md, plans };
 }
 
-export function buildPrompt(ctx, q) {
-  return `${SYSTEM}\n\n=== MES DONNÉES ===\n${ctx}\n\n=== MA QUESTION ===\n${q}`;
+export function buildPrompt(ctx, q, tone) {
+  return `${systemFor(tone)}\n\n=== MES DONNÉES ===\n${ctx}\n\n=== MA QUESTION ===\n${q}`;
 }
 
 // Via le relais (recommandé) : { proxy, code }. Ou en direct avec une clé : { key }.
-export async function ask({ proxy, code, key, model, ctx, q, signal }) {
+export async function ask({ proxy, code, key, model, ctx, q, signal, tone }) {
   const headers = proxy
     ? { 'content-type': 'application/json', 'x-access-code': code }
     : { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
   const r = await fetch(proxy || 'https://api.anthropic.com/v1/messages', {
     method: 'POST', signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', headers,
-    body: JSON.stringify({ model, max_tokens: 1600, system: SYSTEM,
+    body: JSON.stringify({ model, max_tokens: 1600, system: systemFor(tone),
       messages: [{ role: 'user', content: `Voici mes données d'entraînement :\n\n${ctx}\n\nQuestion : ${q}` }] }),
   });
   if (!r.ok) {

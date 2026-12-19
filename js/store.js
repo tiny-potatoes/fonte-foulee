@@ -1,6 +1,6 @@
 // Stockage local (localStorage) avec chiffrement optionnel AES-GCM 256.
 // Aucune donnée n'est envoyée à un serveur : tout reste sur le téléphone.
-import { MUSCLES, EQUIP, MEASURES, COLORS, SPRINT_TYPES, STARTS, LOADS, FORM_TAGS, ALL_ZONES } from './logic.js';
+import { MUSCLES, EQUIP, MEASURES, COLORS, OLD_COLORS, SPRINT_TYPES, STARTS, LOADS, FORM_TAGS, ALL_ZONES, RUN_KINDS } from './logic.js';
 
 const KP = 'ff:data', KE = 'ff:enc', KC = 'ff:corrupt';
 const ITER = 600000; // PBKDF2-SHA256, recommandation OWASP
@@ -136,7 +136,7 @@ export function sanitize(o) {
       ? [...new Set(p.remind.days.map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))] : [1, 3, 5];
     return {
       id: i, name: n, sex: p.sex === 'F' ? 'F' : 'M', birth: date(p.birth), height: num(p.height, 100, 250),
-      activity: num(p.activity, 1.2, 2) ?? 1.55, color: oneOf(p.color, COLORS, COLORS[0]),
+      activity: num(p.activity, 1.2, 2) ?? 1.55, color: oneOf(OLD_COLORS[p.color] || p.color, COLORS, COLORS[0]),
       remind: { on: p.remind?.on !== false, days, time: /^\d{2}:\d{2}$/.test(p.remind?.time) ? p.remind.time : '08:00' },
       weekly: { on: p.weekly?.on !== false, time: /^\d{2}:\d{2}$/.test(p.weekly?.time) ? p.weekly.time : '19:00' },
     };
@@ -144,7 +144,9 @@ export function sanitize(o) {
   d.active = id(o.active);
   d.weights = arr(o.weights, (w) => {
     const i = id(w?.id), pid = id(w?.pid), dt = date(w?.date), kg = num(w?.kg, 20, 400);
-    return i && pid && dt && kg ? { id: i, pid, date: dt, kg } : null;
+    if (!i || !pid || !dt || !kg) return null;
+    const tri = (v) => (v === true ? true : v === false ? false : null);
+    return { id: i, pid, date: dt, kg, fasted: tri(w.fasted), toilet: tri(w.toilet) };
   });
   d.measures = arr(o.measures, (m) => {
     const i = id(m?.id), pid = id(m?.pid), dt = date(m?.date);
@@ -170,6 +172,8 @@ export function sanitize(o) {
     if (!i || !pid || !dt) return null;
     return {
       id: i, pid, date: dt, type: oneOf(s.type, Object.keys(SPRINT_TYPES), 'libre'), title: str(s.title, 60),
+      kind: Object.keys(RUN_KINDS).includes(s.kind) ? s.kind : null,
+      km: num(s.km, 0, 500), dur: int(s.dur, 1, 86400), elev: int(s.elev, 0, 20000), hr: int(s.hr, 30, 230),
       status: s.status === 'done' ? 'done' : 'planned', warmup: str(s.warmup, 1500), notes: str(s.notes, 1500),
       rpe: int(s.rpe, 1, 10),
       readiness: cleanReady(s.readiness),
@@ -205,6 +209,8 @@ export function sanitize(o) {
     accessCode: typeof s.accessCode === 'string' && /^[A-Za-z0-9_-]{8,100}$/.test(s.accessCode) ? s.accessCode : '',
     askFeel: s.askFeel !== false,
     push: s.push === true,
+    bigTone: s.bigTone === 'cool' ? 'cool' : 'tacleur',
+    theme: ['light', 'dark'].includes(s.theme) ? s.theme : 'auto',
     bilanSeen: date(s.bilanSeen),
     aiModel: typeof s.aiModel === 'string' && /^[a-z0-9.-]{1,60}$/.test(s.aiModel) ? s.aiModel : 'claude-sonnet-5-5',
   };

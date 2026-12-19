@@ -12,7 +12,9 @@ export const READINESS = [[1, 'Épuisé'], [2, 'Fatigué'], [3, 'Normal'], [4, '
 export const FORM_TAGS = ['Peu dormi', 'Fatigue nerveuse', 'Courbatures', 'Stressé', 'Malade / blessé', 'Mal mangé'];
 export const isTired = (lvl) => lvl != null && lvl <= 2;
 export const formLabel = (r) => (r?.level ? READINESS.find((x) => x[0] === r.level)[1] + (r.tags?.length ? ' · ' + r.tags.join(', ').toLowerCase() : '') : null);
-export const COLORS = ['#c8f031', '#ff6a3d', '#4cc9f0', '#a78bfa', '#ffd166', '#3ddc97'];
+export const COLORS = ['#007aff', '#34c759', '#ff9500', '#5856d6', '#ff2d55', '#af52de'];
+// anciennes couleurs (v1.0–1.4) → nouvelles
+export const OLD_COLORS = { '#c8f031': '#34c759', '#ff6a3d': '#ff9500', '#4cc9f0': '#007aff', '#a78bfa': '#5856d6', '#ffd166': '#ff2d55', '#3ddc97': '#af52de' };
 export const MEASURES = [
   ['waist', 'Tour de taille'], ['chest', 'Poitrine'], ['shoulders', 'Épaules'], ['arm', 'Bras'],
   ['thigh', 'Cuisse'], ['calf', 'Mollet'], ['hips', 'Hanches'], ['neck', 'Cou'],
@@ -399,3 +401,87 @@ export function weeklyVolume(db, pid, ws) {
 }
 // Repère « séries efficaces / semaine » par muscle (fourchette courante en hypertrophie).
 export const VOL_TARGET = [10, 20];
+
+// =====================================================================
+// Foulée : carnet de sorties (course, endurance, fractionné, sprint)
+// =====================================================================
+export const RUN_KINDS = {
+  run: { label: 'Course à pied', short: 'Course', desc: 'Footing, sortie classique', mode: 'distance' },
+  endurance: { label: 'Endurance', short: 'Endurance', desc: 'Sortie longue, allure tranquille', mode: 'distance' },
+  interval: { label: 'Fractionné', short: 'Fractionné', desc: 'Répétitions de 200 m à 1 km', mode: 'blocks' },
+  sprint: { label: 'Sprint', short: 'Sprint', desc: 'Départs, 30–150 m à fond', mode: 'blocks' },
+};
+// Anciennes séances (v1.0–1.4) : on déduit le type.
+export const kindOf = (s) => (RUN_KINDS[s.kind] ? s.kind : ['tempo', 'lact'].includes(s.type) ? 'interval' : 'sprint');
+export function parseDuration(txt) {
+  // « 45 », « 45:30 », « 1:05:30 » → secondes
+  if (txt == null) return null;
+  const p = String(txt).trim().replace(/[hH]/g, ':').replace(/['’]/g, ':').replace(/"/g, '').split(':').filter((x) => x !== '').map(Number);
+  if (!p.length || p.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  const sec = p.length === 1 ? p[0] * 60 : p.length === 2 ? p[0] * 60 + p[1] : p[0] * 3600 + p[1] * 60 + p[2];
+  return sec > 0 && sec < 86400 ? Math.round(sec) : null;
+}
+export function fmtDuration(sec) {
+  if (!sec) return '';
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.round(sec % 60);
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+}
+export const paceOf = (km, sec) => (km > 0 && sec > 0 ? sec / km : null); // s / km
+export const fmtPace = (p) => (p ? `${Math.floor(p / 60)}'${String(Math.round(p % 60)).padStart(2, '0')}/km` : '–');
+export const runKm = (s) => (RUN_KINDS[kindOf(s)].mode === 'distance' ? s.km || 0 : s.blocks.reduce((a, b) => a + b.dist * ((b.times || []).filter(Boolean).length || b.reps), 0) / 1000);
+export function runSummary(s) {
+  const k = kindOf(s);
+  if (RUN_KINDS[k].mode === 'distance') {
+    const parts = [];
+    if (s.km) parts.push(`${fmt(s.km, 2)} km`);
+    if (s.dur) parts.push(fmtDuration(s.dur));
+    if (s.km && s.dur) parts.push(fmtPace(paceOf(s.km, s.dur)));
+    return parts.join(' · ') || 'Sortie';
+  }
+  const best = s.blocks.flatMap((b) => (b.times || []).filter(Boolean).map((t) => ({ t, d: b.dist })));
+  const txt = s.blocks.map((b) => `${b.reps}×${b.dist} m`).join(' + ');
+  if (!best.length) return txt;
+  const top = best.reduce((a, x) => (x.d > a.d || (x.d === a.d && x.t < a.t) ? x : a));
+  return `${txt} · best ${fmt(top.t, 2)} s`;
+}
+
+// =====================================================================
+// Stats « depuis le début » (estimations)
+// =====================================================================
+// Muscu ≈ 5 MET ; course ≈ 1 kcal / kg / km ; séance de blocs sans durée ≈ 45 min à 8 MET.
+export function funStats(db, pid, bw = 75) {
+  let tonnage = 0, sets = 0, reps = 0, muscuMin = 0, runMin = 0, km = 0, kcal = 0, sessions = 0;
+  for (const w of db.workouts) {
+    if (w.pid !== pid) continue;
+    sessions++;
+    for (const it of w.items) for (const s of it.sets) if (s.done) { sets++; reps += s.reps || 0; tonnage += (s.kg || 0) * (s.reps || 0); }
+    const min = w.end && w.end > w.start ? Math.min(240, (w.end - w.start) / 60000) : 60;
+    muscuMin += min;
+    kcal += 5 * bw * (min / 60);
+  }
+  for (const s of db.sprints) {
+    if (s.pid !== pid || s.status !== 'done') continue;
+    sessions++;
+    const d = runKm(s);
+    km += d;
+    const mode = RUN_KINDS[kindOf(s)].mode;
+    const min = s.dur ? s.dur / 60 : mode === 'distance' ? d * 6 : 45;
+    runMin += min;
+    kcal += mode === 'distance' ? bw * d : 8 * bw * (min / 60);
+  }
+  return { tonnage, sets, reps, minutes: muscuMin + runMin, km, kcal, sessions };
+}
+
+// =====================================================================
+// Comment se mesurer (tuto illustré)
+// =====================================================================
+export const MEASURE_GUIDE = {
+  neck: 'Sous la pomme d’Adam, ruban bien horizontal. Regarde droit devant, épaules relâchées.',
+  shoulders: 'Debout, bras le long du corps : fais le tour complet des épaules au point le plus large (sur les deltoïdes).',
+  chest: 'Sous les aisselles, au niveau des tétons. Inspire normalement, mesure en fin d’expiration, sans gonfler.',
+  arm: 'Au milieu du bras, sur le pic du biceps. Contracté ou relâché : choisis une fois pour toutes.',
+  waist: 'Au niveau du nombril, debout, ventre relâché (ne le rentre pas). Mesure en fin d’expiration.',
+  hips: 'Au point le plus large des fesses, pieds joints, ruban horizontal tout autour.',
+  thigh: 'Au point le plus large de la cuisse, juste sous le pli des fesses, jambe relâchée.',
+  calf: 'Au point le plus large du mollet, debout, poids réparti sur les deux jambes.',
+};
