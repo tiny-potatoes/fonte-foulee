@@ -10,7 +10,7 @@ import * as G from './game.js';
 import * as P from './push.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const root = document.getElementById('app');
 let db = null;
 const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
@@ -167,7 +167,8 @@ function render() {
   root.replaceChildren(
     h('header', { class: 'top' },
       h('div', { class: 'brand' }, Logo(26), h('span', {}, APP_NAME)),
-      h('button', { class: 'avatar', type: 'button', style: { '--c': p.color }, 'aria-label': 'Profil et réglages', onclick: openSettings }, p.name.charAt(0).toUpperCase())),
+      h('div', { class: 'top-right' }, BellBtn(p),
+        h('button', { class: 'avatar', type: 'button', style: { '--c': p.color }, 'aria-label': 'Profil et réglages', onclick: openSettings }, p.name.charAt(0).toUpperCase()))),
     h('main', { class: 'view', dataset: { tab: ui.tab } }, V(p)),
     h('nav', { class: 'tabs' }, TABS.map(([id, lab, ic]) => h('button', { class: 'tab' + (ui.tab === id ? ' on' : ''), dataset: { t: id }, type: 'button',
       'aria-current': ui.tab === id ? 'page' : null, onclick: () => go(id) }, ic === 'big' ? BigAv('tab-av') : icon(ic, 23), h('span', {}, lab)))),
@@ -219,20 +220,19 @@ function Home(p) {
   const last = mine(db.weights).sort(byDate).at(-1);
   const lastM = mine(db.measures).sort(byDate).at(-1);
   const active = db.activeWorkout && db.activeWorkout.pid === p.id;
-  const Tile = (ic, title, sub, tone, onclick) => h('button', { class: 'tile ' + tone, type: 'button', onclick },
-    h('span', { class: 'tile-ic' }, icon(ic, 21)), h('span', { class: 'tile-txt' }, h('strong', {}, title), h('small', {}, sub)));
+  const Tile = (ic, title, sub, tone, onclick) => h('button', { class: 'qa ' + tone, type: 'button', onclick, 'aria-label': `${title} : ${sub}` },
+    h('span', { class: 'qa-ic' }, icon(ic, 22)), h('span', { class: 'qa-lab' }, title));
   return [
     h('section', { class: 'hello' }, h('p', { class: 'eyebrow' }, fmtDateLong(today)), h('h1', {}, `Salut ${p.name}`)),
     active ? h('button', { class: 'banner fonte', onclick: () => go('muscu') }, icon('flame'),
       h('span', {}, h('strong', {}, 'Séance en cours'), h('small', {}, db.activeWorkout.name)), h('span', { class: 'banner-cta' }, 'Reprendre')) : null,
     reminderDue(p) ? h('button', { class: 'banner corps', onclick: openWeigh }, icon('bell'),
       h('span', {}, h('strong', {}, 'Jour de pesée'), h('small', {}, 'Poids + tour de taille, le matin à jeun.')), h('span', { class: 'banner-cta' }, 'Go')) : null,
-    h('div', { class: 'tiles' },
+    h('div', { class: 'quick' },
       Tile('dumbbell', 'Fonte', active ? 'Reprendre la séance' : 'Nouvelle séance', 'fonte', startWorkoutFlow),
       Tile('shoe', 'Foulée', 'Noter une sortie', 'foulee', openRunPicker),
       Tile('scale', 'Me peser', last ? `${fmt(last.kg)} kg · ${relDay(last.date).toLowerCase()}` : 'Première pesée', 'corps', openWeigh),
       Tile('ruler', 'Mensurations', lastM ? `Dernières : ${relDay(lastM.date).toLowerCase()}` : 'Premier relevé', 'corps', openMeasureForm)),
-    StatsCard(p, last?.kg),
     LevelHome(p),
     Section('Activité récente', null, Recent()),
   ];
@@ -258,24 +258,57 @@ function LevelHome(p) {
   const st = G.playerStats(db, p.id);
   const lvl = G.level(st.total);
   const ach = G.achievements(db, p.id);
-  const bw = mine(db.weights).sort(byDate).at(-1)?.kg;
-  const prof = bw ? L.strengthProfile(db, p.id, bw, p.sex) : null;
+  const mode = ui.homePoly || 'fonte';
   return Section('Ton niveau', null, h('div', { class: 'card level-card' },
     LevelBar(lvl),
-    prof?.rated ? [
-      h('div', { class: 'level-top' }, h('div', {}, h('p', { class: 'label' }, 'Polygone de force'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles évalués`)),
-        h('span', { class: 'rk-big rk-' + prof.overall }, prof.overall)),
-      Radar(prof),
-    ] : h('p', { class: 'hint' }, bw ? 'Fais une séance avec des exos de la bibliothèque pour révéler ton polygone de force.' : 'Pèse-toi pour révéler ton polygone de force (calculé par rapport à ton poids).'),
+    Seg([['fonte', 'Fonte'], ['foulee', 'Foulée']], mode, (v) => { ui.homePoly = v; render(); }),
+    mode === 'fonte' ? StrengthPolygon(p) : RunPolygonCard(p, false),
     h('div', { class: 'row2' },
-      Btn(`Succès ${ach.filter((a) => a.ok).length}/${ach.length}`, () => openAchievements(), 'ghost', 'medal'),
-      Btn('Détail des rangs', () => { ui.muscuSub = 'lvl'; go('muscu'); }, 'ghost', 'chart'))));
+      Btn(`Succès & stats`, () => openAchievements(), 'ghost', 'medal'),
+      Btn('Détail des rangs', () => { if (mode === 'fonte') { ui.muscuSub = 'lvl'; go('muscu'); } else go('sprint'); }, 'ghost', 'chart'))));
 }
+function StrengthPolygon(p) {
+  const bw = mine(db.weights).sort(byDate).at(-1)?.kg;
+  const prof = bw ? L.strengthProfile(db, p.id, bw, p.sex) : null;
+  return prof?.rated ? [
+    h('div', { class: 'level-top' }, h('div', {}, h('p', { class: 'label' }, 'Polygone de force'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles évalués · rang global`)),
+      h('span', { class: 'rk-big rk-' + prof.overall }, prof.overall)),
+    Radar(prof),
+  ] : h('p', { class: 'hint' }, bw ? 'Fais une séance avec des exos de la bibliothèque pour révéler ton polygone de force.' : 'Pèse-toi pour révéler ton polygone de force (calculé par rapport à ton poids).');
+}
+// Polygone coureur : départ, vitesse, allonge, endurance, volume, régularité
+function RunPolygonCard(p, full) {
+  const prof = L.runProfile(db, p.id, p.sex);
+  if (!prof.rated) return h('p', { class: 'hint' }, 'Note une sortie dans Foulée pour révéler ton polygone de coureur.');
+  const kids = [
+    h('div', { class: 'level-top' }, h('div', {}, h('p', { class: 'label' }, 'Polygone de coureur'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} axes évalués · rang global`)),
+      h('span', { class: 'rk-big rk-' + prof.overall }, prof.overall)),
+    h('div', { class: 'run-poly' }, Radar(prof)),
+  ];
+  if (full) kids.push(h('div', { class: 'list' }, prof.zones.map((z) => h('div', { class: 'lvl-row' },
+      h('span', { class: 'rk rk-' + (z.rank || 'none') }, z.rank || '–'),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, `${z.label} · ${z.desc}`),
+        h('span', { class: 'row-sub' }, z.rank ? `${z.detail}${runNext(z)}` : runHow(z.z)))))),
+    h('p', { class: 'hint' }, 'Barèmes indicatifs (départs arrêtés, chronométrage manuel ; ×1,12 pour une femme), sur les 6 derniers mois. Volume : moyenne des 4 dernières semaines ; régularité : des 8 dernières. Sans chrono proche de la distance, l’axe reste vide.'));
+  return full ? h('div', { class: 'card level-card' }, kids) : kids;
+}
+function runNext(z) {
+  const i = L.RANKS.indexOf(z.rank);
+  if (i >= 4) return ' — rang max';
+  const c = z.thresholds, nx = L.RANKS[i + 1];
+  if (c.t) return ` — ${nx} : ${fmt(c.t[i], 2)} s`;
+  if (c.pace) return ` — ${nx} : ${L.fmtPace(c.pace[i])}`;
+  if (c.up) return ` — ${nx} : ${fmt(c.up[i], 1)}${z.z === 'volume' ? ' km/sem.' : ' sortie/sem.'}`;
+  return '';
+}
+const runHow = (k) => ({ depart: 'Chronomètre un 20–60 m départ arrêté (Sprint)', vitesse: 'Chronomètre un 60–200 m (Sprint)', allonge: 'Chronomètre un 200–800 m (Fractionné)', endurance: 'Note une course de 5 km ou plus avec sa durée' }[k] || 'Note des sorties');
 function openAchievements() {
   const ach = G.achievements(db, me().id);
   const st = G.playerStats(db, me().id);
-  openSheet('Succès', () => [
+  const bw = mine(db.weights).sort(byDate).at(-1)?.kg;
+  openSheet('Succès & stats', () => [
     LevelBar(G.level(st.total)),
+    StatsCard(me(), bw),
     h('div', { class: 'ach-grid' }, ach.map((a) => h('div', { class: 'ach' + (a.ok ? ' on' : '') },
       h('span', { class: 'ach-ic' + (a.ok ? ' on' : '') }, icon(a.ok ? a.ic : 'lock', 20)), h('strong', {}, a.name), h('small', {}, a.desc)))),
     st.ledger.length ? Section('Derniers points', null, h('div', { class: 'list compact' }, [...st.ledger].reverse().slice(0, 12).map((e) =>
@@ -300,8 +333,8 @@ function Muscu(p) {
   return [
     PageHead('Fonte', 'Musculation · surcharge progressive.'),
     Btn('Démarrer une séance', startWorkoutFlow, 'primary wide lime', 'play'),
-    LastDebrief(),
     Seg([['hist', 'Historique'], ['week', 'Semaine'], ['lvl', 'Niveau'], ['ex', 'Exos']], sub, (v) => { ui.muscuSub = v; render(); }),
+    sub === 'hist' ? LastDebrief() : null,
     sub === 'hist' ? WorkoutHistory() : sub === 'week' ? WeekPanel(p) : sub === 'lvl' ? LevelPanel(p) : ExerciseList(p),
   ];
 }
@@ -531,6 +564,8 @@ function WorkoutView(p) {
       'Jour de fatigue : vise de maintenir tes charges, sans forcer. Si tu fais moins bien, ce ne sera pas compté comme une régression.') : null,
     w.items.length ? groupedCards(w, (it, i) => ExerciseCard(p, w, it, i)) : Empty('dumbbell', 'Ajoute ton premier exercice.'),
     Btn('Ajouter un exercice', () => openExercisePicker((exId, v) => { w.items.push({ exId, variant: v, sets: planSets(p.id, exId, 0, L.vkey(v)) }); save(); render(); }), 'ghost wide dashed', 'plus'),
+    h('textarea', { class: 'input wk-note', rows: 2, maxLength: 1000, value: w.notes || '', placeholder: 'Note de séance (facultatif) : salle, sensations, programme…', 'aria-label': 'Note de séance',
+      oninput: (e) => { w.notes = e.target.value; save(); } }),
     h('div', { class: 'wk-foot' }, Btn('Abandonner', cancelWorkout, 'danger-ghost'), Btn('Terminer la séance', finishWorkout, 'primary', 'check')),
   ];
 }
@@ -563,7 +598,10 @@ function ExerciseCard(p, w, it, idx) {
         h('span', {}, L.loadShort(v)), h('span', {}, 'Reps'), h('span', {})),
       it.sets.map((s, si) => SetRow(ex, it, s, si, best, H[0]?.sets[si], v))),
     H[0] && L.isTired(H[0].form) ? h('p', { class: 'prev-note' }, icon('info', 13), ' Séance précédente faite fatigué') : null,
+    it.note ? h('button', { class: 'ex-note', type: 'button', onclick: () => editNote(it) }, icon('edit', 13), it.note)
+      : (() => { const ln = lastNote(p.id, it.exId); return ln ? h('p', { class: 'ex-note old' }, icon('info', 13), `Dernière note : ${ln}`) : null; })(),
     h('div', { class: 'ex-actions' },
+      it.note ? null : Btn('Note', () => editNote(it), 'small ghost', 'edit'),
       Btn('Série', () => { const pr = it.sets.at(-1); it.sets.push({ kg: pr?.kg ?? null, reps: pr?.reps ?? null, rpe: null, done: false }); save(); render(); }, 'small ghost', 'plus'),
       !w.items[idx + 1] || w.items[idx + 1].group !== it.group || !it.group ? Btn('Superset', () => addSuperset(p, w, idx), 'small ghost', 'link') : null,
       it.sets.length > 1 ? Btn('Retirer', () => { it.sets.pop(); save(); render(); }, 'small ghost muted-btn') : null));
@@ -579,11 +617,20 @@ function openVariantSheet(ex, v0, onDone, opts = {}) {
     ex.uniOk ? h('div', { class: 'card tight toggle-row' },
       h('div', {}, h('strong', {}, 'Unilatéral'), h('p', { class: 'muted small' }, ex.muscle === 'Jambes' ? 'Une jambe à la fois (charge par côté)' : 'Un bras à la fois (charge par côté)')),
       h('button', { class: 'switch' + (v.uni ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(!!v.uni), 'aria-label': 'Unilatéral', onclick: () => { v.uni = !v.uni; sh.refresh(); } }, h('span', {}))) : null,
-    L.MACHINE_EQUIPS.includes(v.equip) ? [
-      Field('Machine (facultatif)', h('input', { class: 'input', value: v.machine || '', maxLength: 40, placeholder: 'ex. Technogym, Hammer Strength…', autocomplete: 'off', list: 'ff-machines',
-        oninput: (e) => { v.machine = e.target.value; } }), 'Deux machines différentes n’ont pas la même résistance : chacune a sa propre progression.'),
-      h('datalist', { id: 'ff-machines' }, machines.map((m) => h('option', { value: m }))),
-    ] : null,
+    L.MACHINE_EQUIPS.includes(v.equip) ? (() => {
+      const brands = [...new Set([...machines, ...L.MACHINE_BRANDS])];
+      const cur = v.machine || '';
+      const other = cur && !brands.some((b) => b.toLowerCase() === cur.toLowerCase());
+      return [
+        h('p', { class: 'label' }, 'Marque (facultatif)'),
+        h('div', { class: 'chips wrap' },
+          h('button', { class: 'chip-btn' + (!cur && !v.otherOpen ? ' on' : ''), type: 'button', onclick: () => { v.machine = ''; v.otherOpen = false; sh.refresh(); } }, 'Peu importe'),
+          brands.map((b) => h('button', { class: 'chip-btn' + (cur.toLowerCase() === b.toLowerCase() ? ' on' : ''), type: 'button', onclick: () => { v.machine = b; v.otherOpen = false; sh.refresh(); } }, b)),
+          h('button', { class: 'chip-btn' + (other || v.otherOpen ? ' on' : ''), type: 'button', onclick: () => { v.otherOpen = true; if (!other) v.machine = ''; sh.refresh(); } }, 'Autre…')),
+        other || v.otherOpen ? h('input', { class: 'input', value: other ? cur : '', maxLength: 40, placeholder: 'Nom de la marque', autocomplete: 'off', oninput: (e) => { v.machine = e.target.value; } }) : null,
+        h('p', { class: 'hint' }, 'Deux machines de marques différentes n’ont pas la même résistance : chacune garde sa propre progression.'),
+      ];
+    })() : null,
     h('p', { class: 'hint' }, 'Chaque variante a sa propre progression, regroupée sous le même exercice.'),
     Btn(opts.cta || 'Ajouter', () => { closeSheet(sh); onDone(L.normVariant(ex, v)); }, 'primary wide', 'check'),
   ]);
@@ -678,6 +725,19 @@ function openFeel(set, auto = false) {
       auto ? Btn('Ne plus demander', () => { db.settings.askFeel = false; save(); closeSheet(sh); toast('Réactivable dans les réglages'); }, 'ghost muted-btn') : null),
   ]);
 }
+function lastNote(pid, exId) {
+  for (const w of mine(db.workouts).sort(byDateDesc)) for (const it of w.items) if (it.exId === exId && it.note) return it.note;
+  return null;
+}
+function editNote(it) {
+  const f = { v: it.note || '' };
+  openSheet('Note sur l’exercice', (sh) => {
+    const ta = h('textarea', { class: 'input', rows: 4, maxLength: 300, value: f.v, placeholder: 'ex. siège cran 4, prise pouce sous la barre, gêne au coude gauche…', oninput: (e) => { f.v = e.target.value; } });
+    setTimeout(() => ta.focus(), 80);
+    return [ta, h('p', { class: 'hint' }, 'Visible dans l’historique, rappelée à la prochaine séance, et lue par le Big.'),
+      Btn('Enregistrer', () => { const v = f.v.trim().slice(0, 300); if (v) it.note = v; else delete it.note; save(); closeSheet(sh); render(); }, 'primary wide', 'check')];
+  });
+}
 function exerciseMenu(w, idx) {
   const it = w.items[idx];
   const ex = L.getEx(db, it.exId);
@@ -688,7 +748,8 @@ function exerciseMenu(w, idx) {
     it.group ? Row({ ic: 'x', title: 'Sortir du superset', onclick: () => { delete it.group; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
     idx > 0 ? Row({ ic: 'up', title: 'Monter', onclick: () => { delete it.group; [w.items[idx - 1], w.items[idx]] = [w.items[idx], w.items[idx - 1]]; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
     idx < w.items.length - 1 ? Row({ ic: 'down', title: 'Descendre', onclick: () => { delete it.group; [w.items[idx + 1], w.items[idx]] = [w.items[idx], w.items[idx + 1]]; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
-    Row({ ic: 'calendar', title: 'Historique & réglages de l’exercice', onclick: () => { closeSheet(sh); openExerciseDetail(it.exId, vkOf(it)); } }),
+    Row({ ic: 'calendar', title: 'Historique de l’exercice', onclick: () => { closeSheet(sh); openExerciseDetail(it.exId, vkOf(it)); } }),
+    Row({ ic: 'edit', title: 'Modifier l’exercice (nom, matériels, prises)', onclick: () => { closeSheet(sh); openExerciseEditor(it.exId); } }),
     Row({ ic: 'trash', tone: 'red', title: 'Retirer de la séance', onclick: () => { w.items.splice(idx, 1); cleanGroups(w); save(); closeSheet(sh); render(); } }))]);
 }
 // ---------- Supersets ----------
@@ -755,29 +816,60 @@ const Confetti = () => h('div', { class: 'confetti', 'aria-hidden': 'true' }, Ar
 // Bloc XP + succès (affiché dans le récap de séance / sortie)
 function GainBlock(before, after, id) {
   const e = after.ledger.find((x) => x.id === id);
-  const xp = e?.xp || 0;
   const up = after.lvl.n > before.lvl.n;
-  const news = after.ach.filter((a) => a.ok && !before.ach.find((b) => b.id === a.id)?.ok);
-  return [
-    h('div', { class: 'xp-card card' },
-      Confetti(),
-      h('p', { class: 'xp-big' }, `+${xp} XP`),
-      h('div', { class: 'xp-parts' }, (e?.parts || []).map(([lab, n]) => h('div', { class: 'np-row' }, h('span', {}, lab), h('strong', {}, `+${n}`)))),
-      LevelBar(after.lvl, up)),
-    news.length ? h('div', { class: 'card tight' }, h('p', { class: 'label' }, icon('medal', 14), news.length > 1 ? ' Succès débloqués' : ' Succès débloqué'),
-      news.map((a) => h('div', { class: 'ach-row' }, h('span', { class: 'ach-ic on' }, icon(a.ic, 18)), h('span', {}, h('strong', {}, a.name), h('small', {}, a.desc))))) : null,
-  ];
+  return h('div', { class: 'xp-card card' },
+    Confetti(),
+    h('p', { class: 'xp-big' }, `+${e?.xp || 0} XP`),
+    h('div', { class: 'xp-parts' }, (e?.parts || []).map(([lab, n]) => h('div', { class: 'np-row' }, h('span', {}, lab), h('strong', {}, `+${n}`)))),
+    LevelBar(after.lvl, up));
+}
+// Succès et niveaux gagnés → boîte de notifications (cloche en haut)
+function logProgress(pid, before, after) {
+  const t = Date.now();
+  const log = db.settings.achLog;
+  const has = (id) => log.some((x) => x.id === id && (x.pid || pid) === pid);
+  for (const a of after.ach) if (a.ok && !before.ach.find((b) => b.id === a.id)?.ok && !has(a.id)) log.push({ id: a.id, t, pid });
+  for (let n = before.lvl.n + 1; n <= after.lvl.n; n++) if (!has('lvl-' + n)) log.push({ id: 'lvl-' + n, t, pid });
+  db.settings.achLog = log.slice(-200);
+  markAchSeen();
+}
+const myNotifs = (pid) => db.settings.achLog.filter((x) => (x.pid || pid) === pid);
+function BellBtn(p) {
+  const n = myNotifs(p.id).filter((x) => x.t > db.settings.notifSeenAt).length;
+  return h('button', { class: 'bell', type: 'button', 'aria-label': n ? `Notifications, ${n} nouvelle${n > 1 ? 's' : ''}` : 'Notifications', onclick: openNotifs },
+    icon('bell', 21), n ? h('span', { class: 'bell-badge' }, String(Math.min(n, 9))) : null);
+}
+function openNotifs() {
+  const p = me();
+  const seenAt = db.settings.notifSeenAt;
+  const ach = G.achievements(db, p.id);
+  const list = [...myNotifs(p.id)].reverse();
+  db.settings.notifSeenAt = Date.now(); save(); render();
+  openSheet('Notifications', () => [
+    list.length ? h('div', { class: 'list' }, list.map((x) => {
+      const lvl = x.id.startsWith('lvl-') ? Number(x.id.slice(4)) : null;
+      const a = lvl ? null : ach.find((y) => y.id === x.id);
+      if (!lvl && !a) return null;
+      const d = new Date(x.t).toISOString().slice(0, 10);
+      return h('div', { class: 'notif' + (x.t > seenAt ? ' new' : '') },
+        h('span', { class: 'ach-ic on' }, icon(lvl ? 'up' : a.ic, 18)),
+        h('span', { class: 'notif-main' },
+          h('strong', {}, lvl ? `Niveau ${lvl} atteint · ${G.levelTitle(lvl)}` : `Succès débloqué : ${a.name}`),
+          h('small', {}, `${lvl ? 'Continue comme ça.' : a.desc} · ${relDay(d).toLowerCase()}`)));
+    })) : Empty('bell', 'Rien pour l’instant. Tes succès et tes passages de niveau arriveront ici.'),
+    Btn('Voir tous les succès', () => { closeAllSheets(); openAchievements(); }, 'ghost wide', 'medal'),
+  ]);
 }
 function LevelBar(lvl, up = false) {
   return h('div', { class: 'lvl-block' },
     up ? h('span', { class: 'tag green lvl-up' }, 'Niveau supérieur !') : null,
-    h('div', { class: 'lvl-row' }, h('strong', {}, `Niveau ${lvl.n} · ${lvl.title}`), h('span', { class: 'muted small' }, `${lvl.xp} / ${lvl.to} XP`)),
+    h('div', { class: 'xp-row' }, h('strong', {}, `Niveau ${lvl.n} · ${lvl.title}`), h('span', { class: 'muted small' }, `${lvl.xp} / ${lvl.to} XP`)),
     h('span', { class: 'xp-track' }, h('span', { style: { width: `${Math.round(lvl.pct * 100)}%` } })));
 }
 function markAchSeen() { db.settings.achSeen = G.achievements(db, me().id).filter((a) => a.ok).map((a) => a.id); S.save(); }
 async function finishWorkout() {
   const w = db.activeWorkout;
-  const items = w.items.map((it) => ({ exId: it.exId, variant: vOf(it), sets: it.sets.filter((s) => s.done && s.reps > 0), ...(it.group ? { group: it.group } : {}) })).filter((it) => it.sets.length);
+  const items = w.items.map((it) => ({ exId: it.exId, variant: vOf(it), sets: it.sets.filter((s) => s.done && s.reps > 0), ...(it.group ? { group: it.group } : {}), ...(it.note ? { note: it.note } : {}) })).filter((it) => it.sets.length);
   if (!items.length) {
     if (await confirmSheet('Aucune série validée (bouton ✓). Abandonner la séance ?', 'Abandonner', true)) { db.activeWorkout = null; save(); render(); }
     return;
@@ -799,17 +891,17 @@ async function finishWorkout() {
   db.activeWorkout = null; rest = null;
   save(); render();
   const after = gameSnapshot(w.pid);
-  markAchSeen();
+  logProgress(w.pid, before, after);
   fanfare();
   const sets = items.reduce((a, it) => a + it.sets.length, 0);
   scheduleSync(2000);
   if (bigReady()) runDebrief(done);
   summarySheet = openSheet('Séance terminée', () => [
-    GainBlock(before, after, done.id),
     h('div', { class: 'grid3' },
       Stat({ label: 'Durée', value: fmtDur((done.end - done.start) / 1000), tone: 'lime' }),
       Stat({ label: 'Volume', value: fmt(workoutVolume(done) / 1000, 2), unit: 't', tone: 'lime' }),
       Stat({ label: 'Séries', value: String(sets), tone: 'lime' })),
+    GainBlock(before, after, done.id),
     prs.length ? Section('Nouveaux records', null, h('div', { class: 'list' }, prs.map((r) =>
       h('div', { class: 'pr-row' }, icon('trophy', 18), h('span', {}, r.name), h('strong', {}, `${fmt(r.now)} kg`), h('small', {}, `${fmtSigned(r.d)} kg`))))) : null,
     bigReady() ? DebriefCard(done, true) : null,
@@ -867,7 +959,9 @@ function openWorkoutDetail(w) {
     h('p', { class: 'muted' }, `${fmtDateLong(w.date)}${w.end ? ' · ' + fmtDur((w.end - w.start) / 1000) : ''} · ${fmt(workoutVolume(w) / 1000, 2)} t soulevées`),
     FormChip(w, () => openReadiness(w, () => sh.refresh())),
     w.items.map((it) => h('div', { class: 'card tight' }, h('h3', {}, exTitle(it), it.group ? h('span', { class: 'tag' }, 'superset') : null),
-      h('p', { class: 'sets-inline' }, it.sets.filter((s) => s.done).map((s) => h('span', { class: 'pill' }, `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` · ${feelLabel(s.rpe)}` : ''}`))))),
+      h('p', { class: 'sets-inline' }, it.sets.filter((s) => s.done).map((s) => h('span', { class: 'pill' }, `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` · ${feelLabel(s.rpe)}` : ''}`))),
+      it.note ? h('p', { class: 'ex-note old' }, icon('edit', 13), it.note) : null)),
+    w.notes ? h('div', { class: 'card tight' }, h('p', { class: 'label' }, 'Note de séance'), h('p', {}, w.notes)) : null,
     h('div', { class: 'row2 mt' },
       Btn('Supprimer', async () => { if (await confirmSheet('Supprimer définitivement cette séance ?', 'Supprimer', true)) { db.workouts = db.workouts.filter((x) => x.id !== w.id); save(); closeSheet(sh); render(); } }, 'danger-ghost', 'trash'),
       (db.activeWorkout ? null : Btn('Refaire', () => createWorkout(w), 'primary', 'play'))),
@@ -880,13 +974,14 @@ function ExerciseList(p) {
   return [
     Btn('Créer un exercice', () => openCustomExercise(), 'ghost wide dashed', 'plus'),
     L.MUSCLES.map((m) => {
-      const list = all.filter((e) => e.muscle === m);
+      const list = all.filter((e) => L.musclesOf(e).includes(m));
       if (!list.length) return null;
       return h('div', { class: 'group' }, h('p', { class: 'label' }, m), h('div', { class: 'list' }, list.map((e) => {
         const H = used.has(e.id) ? L.exHistory(db, p.id, e.id) : [];
-        return Row({ ic: 'dumbbell', tone: H.length ? 'lime' : '', title: e.name,
-          sub: H.length ? `${L.variantLabel(e, H[0].v, true) || L.EQUIP[H[0].v.equip]} · dernier : ${fmt(H[0].top, 2)} kg × ${H[0].sets[0].reps}` : `${equipsTxt(e)}`,
-          onclick: () => openExerciseDetail(e.id) });
+        return h('div', { class: 'row-wrap' }, Row({ ic: 'dumbbell', tone: H.length ? 'lime' : '', title: e.name,
+          sub: (e.muscle !== m ? 'Secondaire · ' : '') + (H.length ? `${L.variantLabel(e, H[0].v, true) || L.EQUIP[H[0].v.equip]} · dernier : ${fmt(H[0].top, 2)} kg × ${H[0].sets[0].reps}` : `${equipsTxt(e)}`),
+          onclick: () => openExerciseDetail(e.id) }),
+          h('button', { class: 'row-edit', type: 'button', 'aria-label': `Modifier ${e.name}`, onclick: () => openExerciseEditor(e.id) }, icon('edit', 16)));
       })));
     }),
   ];
@@ -916,7 +1011,7 @@ function openExercisePicker(onPick) {
   };
   const fill = () => {
     const nq = norm(q);
-    const all = L.allExercises(db).filter((e) => (m === 'Tous' || e.muscle === m) && norm(e.name).includes(nq));
+    const all = L.allExercises(db).filter((e) => (m === 'Tous' || L.musclesOf(e).includes(m)) && norm(e.name).includes(nq));
     listEl.replaceChildren(...(all.length ? all.map((e) => Row({ ic: 'dumbbell', title: e.name, sub: equipsTxt(e), onclick: () => pick(e) }))
       : [Empty('dumbbell', 'Aucun exercice trouvé.', Btn('Créer « ' + q.slice(0, 30) + ' »', () => { closeSheet(sh); openCustomExercise(q, onPick); }, 'ghost small'))]));
   };
@@ -929,29 +1024,90 @@ function openExercisePicker(onPick) {
   ], { full: true });
   fill();
 }
-function openCustomExercise(name = '', onCreated) {
-  const e = { name, muscle: 'Pectoraux', zone: 'pecs', equips: ['machine'], grips: false, repMin: 8, repMax: 12, inc: null };
-  const sh = openSheet('Nouvel exercice', (sh) => [
-    Field('Nom', h('input', { class: 'input', value: e.name, maxLength: 60, oninput: (ev) => { e.name = ev.target.value; } })),
-    h('div', { class: 'row2' },
-      Field('Groupe', h('select', { class: 'input', onchange: (ev) => { e.muscle = ev.target.value; } }, L.MUSCLES.map((m) => h('option', { value: m, selected: m === e.muscle }, m)))),
-      Field('Muscle visé', h('select', { class: 'input', onchange: (ev) => { e.zone = ev.target.value || null; } },
-        [...L.ALL_ZONES, ['', 'Autre']].map(([k, l]) => h('option', { value: k, selected: k === (e.zone || '') }, l))))),
+// Matériels et prises déjà utilisés dans l'historique : verrouillés pour ne pas casser la progression
+function usedOptions(exId) {
+  const eq = new Set(), gr = new Set();
+  for (const w of db.workouts) for (const it of w.items) if (it.exId === exId) { if (it.variant?.equip) eq.add(it.variant.equip); if (it.variant?.grip) gr.add(it.variant.grip); }
+  if (db.activeWorkout) for (const it of db.activeWorkout.items) if (it.exId === exId) { if (it.variant?.equip) eq.add(it.variant.equip); if (it.variant?.grip) gr.add(it.variant.grip); }
+  return { eq, gr };
+}
+function ExerciseForm(e, sh, lock = { eq: new Set(), gr: new Set() }, preset = null) {
+  const toggle = (arr, k, locked) => (arr.includes(k) ? (locked ? arr : arr.filter((x) => x !== k)) : [...arr, k]);
+  return [
+    Field('Nom', h('input', { class: 'input', value: e.name, maxLength: 60, placeholder: preset?.baseName || 'ex. Rowing T-Bar', oninput: (ev) => { e.name = ev.target.value; } })),
+    preset ? null : Field('Muscle travaillé', h('select', { class: 'input', onchange: (ev) => { e.zone = ev.target.value; } },
+      L.MUSCLE_PICK.map(([k, l]) => h('option', { value: k, selected: k === e.zone }, l)))),
     h('p', { class: 'label' }, 'Matériels possibles'),
-    h('div', { class: 'chips wrap' }, Object.entries(L.EQUIP).map(([k, l]) => h('button', { class: 'chip-btn' + (e.equips.includes(k) ? ' on' : ''), type: 'button',
-      onclick: () => { e.equips = e.equips.includes(k) ? e.equips.filter((x) => x !== k) : [...e.equips, k]; if (!e.equips.length) e.equips = [k]; sh.refresh(); } }, l))),
-    h('div', { class: 'card tight toggle-row' }, h('div', {}, h('strong', {}, 'Prise réglable'), h('p', { class: 'muted small' }, 'Pronation, supination, neutre')),
-      h('button', { class: 'switch' + (e.grips ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(e.grips), 'aria-label': 'Prise réglable', onclick: () => { e.grips = !e.grips; sh.refresh(); } }, h('span', {}))),
-    ProgFields(e),
+    h('div', { class: 'chips wrap' }, Object.entries(L.EQUIP).map(([k, l]) => {
+      const locked = lock.eq.has(k) || (preset && preset.baseEquips.includes(k));
+      return h('button', { class: 'chip-btn' + (e.equips.includes(k) ? ' on' : '') + (locked && e.equips.includes(k) ? ' locked' : ''), type: 'button', 'aria-pressed': String(e.equips.includes(k)),
+        onclick: () => { const n = toggle(e.equips, k, locked); if (n.length) e.equips = n; sh.refresh(); } }, l);
+    })),
+    h('p', { class: 'label' }, 'Prises possibles'),
+    h('div', { class: 'grip-btns' }, L.GRIP_ORDER.map((g) => {
+      const locked = lock.gr.has(g) || (preset && (preset.baseGrips || []).includes(g));
+      return h('button', { class: 'grip-btn' + (e.grips.includes(g) ? ' on' : ''), type: 'button', 'aria-pressed': String(e.grips.includes(g)),
+        onclick: () => { e.grips = toggle(e.grips, g, locked); sh.refresh(); } }, L.GRIPS[g]);
+    })),
+    h('p', { class: 'hint' }, 'Aucune prise cochée = pas de choix de prise. Reps et charges s’ajustent toutes seules au fil des séances.'),
+  ];
+}
+function openCustomExercise(name = '', onCreated) {
+  const e = { name, zone: 'pecs', equips: ['machine'], grips: [] };
+  openSheet('Nouvel exercice', (sh) => [
+    ExerciseForm(e, sh),
     Btn('Créer', () => {
       const n = e.name.trim();
       if (!n) return toast('Donne un nom à l’exercice');
-      const ex = { id: 'c-' + uid(), name: n.slice(0, 60), muscle: e.muscle, equip: e.equips[0], equips: e.equips, ...(e.zone ? { zone: e.zone } : {}),
-        ...(e.grips ? { grips: ['pronation', 'supination', 'neutre'] } : {}), custom: true, ...cleanProg(e) };
+      const [repMin, repMax] = L.defaultReps(e.equips[0]);
+      const ex = { id: 'c-' + uid(), name: n.slice(0, 60), muscle: L.ZONE_MUSCLE[e.zone] || 'Autre', equip: e.equips[0], equips: e.equips, ...(e.zone ? { zone: e.zone } : {}),
+        ...(e.grips.length ? { grips: L.GRIP_ORDER.filter((g) => e.grips.includes(g)) } : {}), custom: true, repMin, repMax };
       db.customEx.push(ex); save(); closeSheet(sh);
       if (onCreated) { const fam = L.getEx(db, ex.id); L.hasOptions(fam) ? openVariantSheet(fam, L.normVariant(fam), (v) => onCreated(ex.id, v)) : onCreated(ex.id, L.normVariant(fam)); } else render();
       toast('Exercice créé');
     }, 'primary wide'),
+  ]);
+}
+function openExerciseEditor(exId) {
+  const ex = L.getEx(db, exId);
+  const lock = usedOptions(exId);
+  if (ex.custom) {
+    const c = db.customEx.find((x) => x.id === exId);
+    const e = { name: c.name, zone: c.zone || '', equips: [...ex.equips], grips: [...(ex.grips || [])] };
+    openSheet('Modifier l’exercice', (sh) => [
+      ExerciseForm(e, sh, lock),
+      Btn('Enregistrer', () => {
+        const n = e.name.trim();
+        if (!n) return toast('Donne un nom à l’exercice');
+        Object.assign(c, { name: n.slice(0, 60), muscle: L.ZONE_MUSCLE[e.zone] || 'Autre', equips: e.equips, equip: e.equips.includes(c.equip) ? c.equip : e.equips[0] });
+        if (e.zone) c.zone = e.zone; else delete c.zone;
+        if (e.grips.length) c.grips = L.GRIP_ORDER.filter((g) => e.grips.includes(g)); else delete c.grips;
+        save(); closeSheet(sh); render(); toast('Exercice modifié');
+      }, 'primary wide', 'check'),
+      Btn('Supprimer cet exercice', async () => {
+        if (!(await confirmSheet('Supprimer cet exercice ? L’historique des séances est conservé.', 'Supprimer', true))) return;
+        db.customEx = db.customEx.filter((x) => x.id !== exId); save(); closeAllSheets(); render();
+      }, 'danger-ghost wide', 'trash'),
+    ]);
+    return;
+  }
+  const base = L.PRESETS.find((x) => x.id === exId);
+  const pr = db.exPrefs[exId] || {};
+  const e = { name: pr.name || '', equips: [...ex.equips], grips: [...(ex.grips || [])] };
+  openSheet('Modifier l’exercice', (sh) => [
+    ExerciseForm(e, sh, lock, { baseName: base.name, baseEquips: base.equips, baseGrips: base.grips }),
+    h('p', { class: 'hint' }, `Nom d’origine : ${base.name}. Laisse vide pour le garder. Tu peux ajouter des matériels ou des prises, pas retirer ceux de base.`),
+    Btn('Enregistrer', () => {
+      const q = { ...(db.exPrefs[exId] || {}) };
+      const n = e.name.trim();
+      if (n && n !== base.name) q.name = n.slice(0, 60); else delete q.name;
+      const addE = e.equips.filter((x) => !base.equips.includes(x));
+      if (addE.length) q.equips = addE; else delete q.equips;
+      const addG = e.grips.filter((x) => !(base.grips || []).includes(x));
+      if (addG.length) q.grips = addG; else delete q.grips;
+      if (Object.keys(q).length) db.exPrefs[exId] = q; else delete db.exPrefs[exId];
+      save(); closeSheet(sh); render(); toast('Exercice modifié');
+    }, 'primary wide', 'check'),
   ]);
 }
 const cleanProg = (e) => {
@@ -987,16 +1143,14 @@ function openExerciseDetail(exId, vk0 = null) {
         h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(x.date)),
           h('span', {}, x.sets.map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}`).join(' · '), vks.length > 1 ? h('small', { class: 'muted' }, L.variantLabel(ex, x.v, true)) : null),
           L.isTired(x.form) ? h('span', { class: 'tag yellow' }, 'fatigué') : null)))) : null,
-      Section('Réglages de progression', null, ProgFields(e),
-        Btn('Enregistrer', () => {
-          const pr = cleanProg(e);
-          if (ex.custom) { const c = db.customEx.find((x) => x.id === exId); Object.assign(c, pr); if (pr.inc == null) delete c.inc; } else db.exPrefs[exId] = pr;
-          save(); closeSheet(sh); render(); toast('Réglages enregistrés');
-        }, 'primary wide')),
-      ex.custom ? Btn('Supprimer cet exercice', async () => {
-        if (!(await confirmSheet('Supprimer cet exercice ? L’historique des séances est conservé.', 'Supprimer', true))) return;
-        db.customEx = db.customEx.filter((c) => c.id !== exId); save(); closeSheet(sh); render();
-      }, 'danger-ghost wide', 'trash') : null,
+      Btn('Modifier l’exercice', () => { closeSheet(sh); openExerciseEditor(exId); }, 'ghost wide', 'edit'),
+      h('details', { class: 'card tight' }, h('summary', {}, 'Réglages avancés (facultatif)'),
+        h('div', { class: 'stack' }, ProgFields(e),
+          Btn('Enregistrer', () => {
+            const pr = cleanProg(e);
+            if (ex.custom) { const c = db.customEx.find((x) => x.id === exId); Object.assign(c, pr); if (pr.inc == null) delete c.inc; } else db.exPrefs[exId] = { ...(db.exPrefs[exId] || {}), ...pr };
+            save(); closeSheet(sh); render(); toast('Réglages enregistrés');
+          }, 'primary wide'))),
     ];
   }, { full: true });
 }
@@ -1022,6 +1176,7 @@ function Sprint(p) {
       Stat({ label: 'Ce mois-ci', value: fmt(kmMonth, 1), unit: 'km', tone: 'orange' }),
       Stat({ label: 'Sorties', value: String(done.length), tone: 'orange' }),
       Stat({ label: 'Au total', value: fmt(kmAll, 0), unit: 'km', tone: 'orange' })) : null,
+    done.length ? Section('Ton niveau de coureur', null, RunPolygonCard(p, true)) : null,
     longest || fastest || keys.length ? Section('Records', null,
       longest || fastest ? h('div', { class: 'list' },
         longest ? Row({ ic: 'trophy', tone: 'orange', title: 'Plus longue sortie', sub: `${fmtDate(longest.date)} · ${L.RUN_KINDS[L.kindOf(longest)].short}`, right: `${fmt(longest.km, 1)} km`, onclick: () => openRunEditor(longest) }) : null,
@@ -1119,7 +1274,7 @@ function openRunEditor(src) {
         save(); scheduleSync(2000); closeAllSheets(); render();
         if (gBefore) {
           const gAfter = gameSnapshot(p.id);
-          markAchSeen(); fanfare();
+          logProgress(p.id, gBefore, gAfter); fanfare();
           openSheet('Sortie enregistrée', (x) => [
             news.length ? h('p', { class: 'pr-line' }, icon('trophy', 18), `Record : ${news.map((k) => `${L.pbLabel(after[k])} en ${fmt(after[k].t, 2)} s`).join(', ')}`) : null,
             GainBlock(gBefore, gAfter, s.id), Btn('Fermer', () => closeSheet(x), 'primary wide')]);
@@ -1299,48 +1454,31 @@ function MeasurePanel(ms, p) {
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Supprimer', onclick: async () => { if (await confirmSheet('Supprimer ce relevé ?', 'Supprimer', true)) { db.measures = db.measures.filter((x) => x.id !== m.id); save(); render(); } } }, icon('trash', 16)))))) : null,
   ];
 }
-// Plages des sélecteurs (cm)
-const RANGE = { neck: [25, 60], shoulders: [80, 160], chest: [60, 160], arm: [20, 60], waist: [50, 160], hips: [60, 160], thigh: [35, 90], calf: [25, 60] };
 const RANGE_DEF = { neck: 38, shoulders: 115, chest: 100, arm: 33, waist: 85, hips: 98, thigh: 56, calf: 37 };
-// Sélecteur de valeur : liste qui défile (pas de 0,5), « Je ne sais pas », ou saisie au clavier.
-function openValuePicker({ title, range, center, current, unit = 'cm', step = 0.5 }, onPick) {
-  const [mn, mx] = range;
-  const vals = [];
-  for (let v = mn; v <= mx + 1e-9; v += step) vals.push(Math.round(v * 10) / 10);
-  const focus = current ?? center ?? null;
-  let manual = false;
-  const sh = openSheet(title, (sh) => {
-    if (manual) {
-      const inp = numInput(current ?? '', () => {}, { placeholder: center ? fmt(center, 1) : '', 'aria-label': `${title} (${unit})` });
-      setTimeout(() => inp.focus(), 50);
-      return [Field(`${title} (${unit})`, inp),
-        h('div', { class: 'row2' }, Btn('Annuler', () => { manual = false; sh.refresh(); }, 'ghost'),
-          Btn('Valider', () => { const n = parseNum(inp.value); if (n == null || n < mn / 2 || n > mx * 1.5) return toast('Valeur invalide'); closeSheet(sh); onPick(Math.round(n * 10) / 10); }, 'primary', 'check'))];
-    }
-    const list = h('div', { class: 'wheel', role: 'listbox', 'aria-label': title },
-      vals.map((v) => h('button', { class: 'wheel-item' + (v === focus ? ' on' : '') + (v === center ? ' last' : ''), type: 'button', role: 'option', 'aria-selected': String(v === focus),
-        onclick: () => { closeSheet(sh); onPick(v); } }, `${fmt(v, 1)} ${unit}`, v === center ? h('small', {}, ' dernière') : null)));
-    requestAnimationFrame(() => {
-      const target = list.querySelector('.on') || list.querySelector('.last') || list.children[Math.max(0, vals.findIndex((x) => x >= (RANGE_DEF[Object.keys(RANGE).find((k) => RANGE[k] === range)] || (mn + mx) / 2)))];
-      if (target) list.scrollTop = target.offsetTop - list.clientHeight / 2 + target.offsetHeight / 2;
-    });
-    return [list,
-      h('div', { class: 'row2' },
-        Btn('Je ne sais pas', () => { closeSheet(sh); onPick(null); }, 'ghost'),
-        Btn('Taper au clavier', () => { manual = true; sh.refresh(); }, 'ghost', 'edit'))];
-  });
+// Champ de mesure : vide = « je ne sais pas » ; − / + partent de ta dernière valeur (pas de 0,5 cm)
+function MeasureStepper(k, label, f, lastV) {
+  const inp = numInput(f[k] ?? '', (e) => { f[k] = parseNum(e.target.value); }, { class: 'input ms-val', placeholder: lastV != null ? fmt(lastV, 1) : '–', 'aria-label': `${label} (cm)` });
+  const step = (d) => {
+    const base = f[k] ?? lastV ?? RANGE_DEF[k] ?? 50;
+    f[k] = Math.max(5, Math.round((base + (f[k] == null && lastV != null ? d : f[k] == null ? 0 : d)) * 10) / 10);
+    inp.value = String(f[k]).replace('.', ',');
+    navigator.vibrate?.(8);
+  };
+  return h('div', { class: 'field' },
+    h('span', { class: 'label label-guide' }, `${label} (cm)`, GuideBtn(k)),
+    h('div', { class: 'ms' },
+      h('button', { class: 'ms-btn', type: 'button', 'aria-label': `${label} moins 0,5`, onclick: () => step(-0.5) }, '−'),
+      inp,
+      h('button', { class: 'ms-btn', type: 'button', 'aria-label': `${label} plus 0,5`, onclick: () => step(0.5) }, '+')));
 }
 function openMeasureForm() {
   const f = { date: todayISO() };
   const lastM = L.latestMeasures(mine(db.measures));
   const sh = openSheet('Mensurations', () => [
     Field('Date', h('input', { class: 'input', type: 'date', value: f.date, onchange: (e) => { f.date = e.target.value || todayISO(); } })),
-    h('div', { class: 'row2 wrap' }, L.MEASURES.map(([k, l]) => h('div', { class: 'field' },
-      h('span', { class: 'label label-guide' }, `${l} (cm)`, GuideBtn(k)),
-      h('button', { class: 'pick' + (f[k] == null ? ' empty' : ''), type: 'button', 'aria-label': `${l} : ${f[k] == null ? 'je ne sais pas' : fmt(f[k], 1) + ' cm'}`,
-        onclick: () => openValuePicker({ title: l, range: RANGE[k], center: lastM[k]?.v, current: f[k] }, (val) => { f[k] = val; sh.refresh(); }) },
-        f[k] == null ? 'Je ne sais pas' : `${fmt(f[k], 1)} cm`)))),
-    h('p', { class: 'hint' }, 'Touche une mesure pour la choisir (la liste s’ouvre sur ta dernière valeur). Laisse « Je ne sais pas » si tu ne l’as pas prise. « ? » montre où placer le mètre ruban.'),
+    Object.keys(lastM).length ? Btn('Reprendre mes dernières valeurs', () => { for (const [k] of L.MEASURES) if (f[k] == null && lastM[k]) f[k] = lastM[k].v; sh.refresh(); }, 'ghost wide small', 'repeat') : null,
+    h('div', { class: 'row2 wrap' }, L.MEASURES.map(([k, l]) => MeasureStepper(k, l, f, lastM[k]?.v))),
+    h('p', { class: 'hint' }, 'En gris : ta dernière mesure. − / + partent de là (0,5 cm), ou tape la valeur. Laisse vide ce que tu n’as pas mesuré. « ? » montre où placer le mètre ruban.'),
     Btn('Enregistrer', () => {
       const vals = {};
       for (const [k] of L.MEASURES) if (f[k] != null) { if (f[k] < 5 || f[k] > 300) return toast('Valeur invalide'); vals[k] = f[k]; }
@@ -1472,10 +1610,16 @@ function ProfileFields(f, withWeight) {
     h('div', { class: 'row2' },
       Field('Date de naissance', h('input', { class: 'input', type: 'date', value: f.birth || '', onchange: (e) => { f.birth = e.target.value || null; } })),
       Field('Taille (cm)', numInput(f.height, (e) => { f.height = parseNum(e.target.value); }, { placeholder: '178' }))),
-    withWeight ? Field('Poids actuel (kg)', numInput('', (e) => { f.kg = parseNum(e.target.value); }, { placeholder: '72,5' })) : null,
+    withWeight ? Field('Poids actuel (kg)', numInput(f.kg ?? '', (e) => { f.kg = parseNum(e.target.value); }, { placeholder: '72,5' })) : null,
     Field('Niveau d’activité', h('select', { class: 'input', onchange: (e) => { f.activity = Number(e.target.value); } }, L.ACTIVITY.map(([v, l]) => h('option', { value: String(v), selected: v === f.activity }, l)))),
-    h('p', { class: 'label' }, 'Couleur'),
-    h('div', { class: 'colors' }, L.COLORS.map((c) => h('button', { class: 'color' + (f.color === c ? ' on' : ''), type: 'button', style: { '--c': c }, 'aria-label': 'Couleur ' + c, onclick: () => { f.color = c; f._r?.(); } }))),
+    withWeight ? [
+      h('p', { class: 'label' }, 'Rythme de progression'),
+      Seg([['debutant', 'Débutant'], ['standard', 'Standard'], ['prudent', 'Prudent']], f.pace || 'standard', (v) => { f.pace = v; f._r?.(); }),
+      h('p', { class: 'hint' }, { debutant: 'Moins d’un an de muscu : la charge monte vite tant que c’est facile.', standard: 'Pour la plupart : +2 reps si c’était facile, +1 sinon.', prudent: 'Reprise, blessure récente ou longue expérience : petits pas.' }[f.pace || 'standard']),
+    ] : [
+      h('p', { class: 'label' }, 'Couleur'),
+      h('div', { class: 'colors' }, L.COLORS.map((c) => h('button', { class: 'color' + (f.color === c ? ' on' : ''), type: 'button', style: { '--c': c }, 'aria-label': 'Couleur ' + c, onclick: () => { f.color = c; f._r?.(); } }))),
+    ],
   ];
 }
 function validProfile(f) {
@@ -1489,6 +1633,7 @@ function createProfile(f) {
   const p = { id: uid(), name: f.name.trim().slice(0, 30), sex: f.sex, birth: f.birth, height: f.height, activity: f.activity, color: f.color, remind: { on: true, days: [1, 3, 5], time: '08:00' } };
   db.profiles.push(p); db.active = p.id;
   if (f.kg != null) db.weights.push({ id: uid(), pid: p.id, date: todayISO(), kg: f.kg });
+  if (f.pace) db.settings.pace = f.pace;
   save();
   scheduleSync(2000);
 }
@@ -1812,9 +1957,31 @@ function start() {
 }
 window.addEventListener('ff:saveerror', () => toast('Échec de la sauvegarde (stockage plein ou bloqué)'));
 
+// ---------- Mises à jour (appli sur l'écran d'accueil) ----------
+// iPhone garde l'appli en mémoire et ne recharge jamais la page : on vérifie à chaque retour au premier plan,
+// et on recharge dès qu'une nouvelle version a pris la main (sauf si une fenêtre est ouverte : au prochain passage).
+let pendingReload = false;
+function safeReload() {
+  if (document.querySelector('.overlay') && document.visibilityState === 'visible') { pendingReload = true; return; }
+  location.reload();
+}
+async function setupUpdates() {
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) safeReload(); });
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') check();
+      else if (pendingReload) location.reload();
+    });
+    window.addEventListener('focus', check);
+    setInterval(check, 30 * 60 * 1000);
+  } catch { /* aperçu hors GitHub Pages */ }
+}
 function boot() {
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* aperçu hors GitHub Pages */ });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    setupUpdates();
   }
   readInvite();
   if (!S.storageOK()) {

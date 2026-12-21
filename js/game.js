@@ -2,7 +2,8 @@
 // Tout est recalculé à partir de l'historique (rien à stocker, rien à tricher).
 import { addDays } from './util.js';
 import * as X from './exercises.js';
-import { kindOf, RUN_KINDS, runKm, sprintPBs, weekStart } from './logic.js';
+import { kindOf, RUN_KINDS, runKm, sprintPBs, weekStart, runProfile, paceOf } from './logic.js';
+const LEG_ZONES = ['quadris', 'ischios', 'mollets'];
 
 const tired = (r) => r?.level != null && r.level <= 2;
 
@@ -17,7 +18,10 @@ export function xpLedger(db, pid) {
   const weeks = new Set();
   const out = [];
   const bw = X.bodyWeight(db, pid);
+  const lastZone = {}; // dernière date travaillée par muscle
+  let firstDate = null;
   for (const e of events) {
+    const meta = {};
     const parts = [];
     const add = (label, n) => { if (n > 0) parts.push([label, Math.round(n)]); };
     const wk = weekStart(e.date);
@@ -40,6 +44,18 @@ export function xpLedger(db, pid) {
         best[k] = Math.max(best[k] || 0, now);
       }
       add(`Record${prs > 1 ? 's' : ''} battu${prs > 1 ? 's' : ''} (${prs})`, prs * 25);
+      // Jambes : bonus (séance la plus dure, la plus souvent zappée)
+      const zs = {};
+      for (const it of w.items) { const z = X.zoneOf(X.getEx(db, it.exId)); if (z) zs[z] = (zs[z] || 0) + it.sets.filter((s) => s.done).length; }
+      const legSets = LEG_ZONES.reduce((a, z) => a + (zs[z] || 0), 0);
+      if (legSets >= 6) add('Bonus jambes', 25 + Math.min(legSets, 15) * 3);
+      else if (legSets) add('Bonus jambes', legSets * 3);
+      // Muscle négligé : retravaillé après 10 jours ou plus
+      let neg = 0;
+      for (const z of Object.keys(zs)) if (lastZone[z] && (Date.parse(e.date) - Date.parse(lastZone[z])) / 864e5 >= 10) neg++;
+      if (neg) add(`Muscle${neg > 1 ? 's' : ''} négligé${neg > 1 ? 's' : ''} retravaillé${neg > 1 ? 's' : ''}`, Math.min(neg, 3) * 10);
+      for (const z of Object.keys(zs)) lastZone[z] = e.date;
+      Object.assign(meta, { prs, legSets, zones: Object.keys(zs), sets, tired: tired(w.readiness), hour: w.start ? new Date(w.start).getHours() : null, dur: w.end && w.start ? (w.end - w.start) / 6e4 : 0 });
       add('Perfs maintenues', gains * 5);
       if (w.items.some((it) => it.group)) add('Superset', 10);
       if (tired(w.readiness)) add('Mérite : venu malgré la fatigue', 20);
@@ -57,16 +73,20 @@ export function xpLedger(db, pid) {
       }
       add(`Record${n > 1 ? 's' : ''} de chrono`, Math.min(n, 3) * 25);
       if (tired(s.readiness)) add('Mérite : venu malgré la fatigue', 20);
+      Object.assign(meta, { prs: n, tired: tired(s.readiness), km, run: true });
     }
     if (!weeks.has(wk) && streak > 1) add(`Régularité (${streak} semaines d’affilée)`, Math.min(streak, 8) * 10);
+    if (firstDate && (Date.parse(e.date) - Date.parse(out.at(-1).date)) / 864e5 >= 21) { add('Le retour', 30); meta.comeback = true; }
+    firstDate = firstDate || e.date;
     weeks.add(wk);
-    out.push({ id: e.x.id, kind: e.t, date: e.date, xp: parts.reduce((a, p) => a + p[1], 0), parts });
+    out.push({ id: e.x.id, kind: e.t, date: e.date, wk, xp: parts.reduce((a, p) => a + p[1], 0), parts, meta });
   }
   return out;
 }
 // Niveau : il faut 50·n·(n−1) XP pour atteindre le niveau n (100, 300, 600, 1000…)
 export const xpForLevel = (n) => 50 * n * (n - 1);
 const TITLES = [[1, 'Recrue'], [3, 'Habitué'], [5, 'Régulier'], [8, 'Costaud'], [12, 'Machine'], [16, 'Bête de salle'], [20, 'Légende']];
+export const levelTitle = (n) => [...TITLES].reverse().find((t) => n >= t[0])[1];
 export function level(xp) {
   let n = 1;
   while (xpForLevel(n + 1) <= xp) n++;
@@ -93,6 +113,16 @@ export function achievements(db, pid) {
   const prof = X.strengthProfile(db, pid, X.bodyWeight(db, pid), db.profiles.find((p) => p.id === pid)?.sex);
   const best = Math.max(-1, ...prof.zones.filter((z) => z.rank).map((z) => X.RANKS.indexOf(z.rank)));
   const weighs = db.weights.filter((w) => w.pid === pid).length;
+  const ledW = led.filter((e) => e.kind === 'w');
+  const legWeeks = new Set(ledW.filter((e) => e.meta.legSets >= 6).map((e) => e.wk));
+  let legStreak = 0;
+  for (const w of legWeeks) { let n = 1, k = addDays(w, -7); while (legWeeks.has(k)) { n++; k = addDays(k, -7); } legStreak = Math.max(legStreak, n); }
+  const zonesByWeek = {};
+  for (const e of ledW) for (const z of e.meta.zones) (zonesByWeek[e.wk] = zonesByWeek[e.wk] || new Set()).add(z);
+  const fullWeek = Object.values(zonesByWeek).some((set) => X.ZONES.every(([z]) => set.has(z)));
+  const days = new Set([...W.map((w) => w.date), ...R.map((s) => s.date)]);
+  const weekend = [...days].some((d) => new Date(d + 'T12:00').getDay() === 6 && days.has(addDays(d, 1)));
+  const runProf = runProfile(db, pid, db.profiles.find((p) => p.id === pid)?.sex);
   const meas = db.measures.filter((m) => m.pid === pid).length;
   const L = [
     ['first', 'Premier pas', 'Termine ta première séance', n >= 1, 'flag'],
@@ -117,6 +147,24 @@ export function achievements(db, pid) {
     ['rankS', 'Élite', 'Atteins le rang S sur un muscle', best >= 4, 'medal'],
     ['weigh10', 'Sur la balance', '10 pesées enregistrées', weighs >= 10, 'scale'],
     ['meas5', 'Mètre ruban', '5 relevés de mensurations', meas >= 5, 'ruler'],
+    ['early', 'Lève-tôt', 'Commence une séance avant 7 h', ledW.some((e) => e.meta.hour != null && e.meta.hour < 7), 'flame'],
+    ['night', 'Oiseau de nuit', 'Commence une séance après 22 h', ledW.some((e) => e.meta.hour != null && e.meta.hour >= 22), 'flame'],
+    ['legday', 'Jamais sauté le leg day', 'Séance jambes 4 semaines d’affilée', legStreak >= 4, 'up'],
+    ['legs10', 'Pilier', '10 séances jambes', ledW.filter((e) => e.meta.legSets >= 6).length >= 10, 'up'],
+    ['hat', 'Coup du chapeau', '3 records dans la même séance', led.some((e) => e.meta.prs >= 3), 'trophy'],
+    ['pain', 'Dans la douleur', 'Bats un record un jour de fatigue', led.some((e) => e.meta.tired && e.meta.prs > 0), 'shield'],
+    ['hybrid', 'Hybride', 'Fonte et Foulée dans la même semaine', [...new Set(ledW.map((e) => e.wk))].some((w) => led.some((e) => e.meta.run && e.wk === w)), 'bolt'],
+    ['comeback', 'Le retour', 'Reviens après 3 semaines sans séance', led.some((e) => e.meta.comeback), 'repeat'],
+    ['monster', 'Volume monstre', '30 séries validées en une séance', ledW.some((e) => e.meta.sets >= 30), 'dumbbell'],
+    ['marathon', 'Marathon de fonte', 'Séance de plus de 2 heures', ledW.some((e) => e.meta.dur >= 120), 'timer'],
+    ['complete', 'Corps complet', 'Les 7 muscles travaillés dans la même semaine', fullWeek, 'pulse'],
+    ['weekend', 'Pas de week-end', 'Entraîne-toi samedi ET dimanche', weekend, 'calendar'],
+    ['poly', 'Polyvalent', 'Rang B ou plus sur 5 muscles', prof.zones.filter((z) => z.rank && X.RANKS.indexOf(z.rank) >= 2).length >= 5, 'medal'],
+    ['notes', 'Carnet de bord', '10 notes d’exercice écrites', W.reduce((a, w) => a + w.items.filter((it) => it.note).length, 0) >= 10, 'edit'],
+    ['semi', 'Semi-marathonien', 'Cours 21,1 km d’une traite', R.some((s) => (s.km || 0) >= 21.1), 'shoe'],
+    ['sub25', 'Sous les 25', '5 km ou plus à moins de 5’00/km', R.some((s) => s.km >= 5 && s.dur && paceOf(s.km, s.dur) < 300), 'bolt'],
+    ['rocket', 'Fusée', 'Rang A en vitesse (polygone Foulée)', ['A', 'S'].includes(runProf.zones.find((z) => z.z === 'vitesse')?.rank), 'bolt'],
+    ['runner', 'Coureur complet', 'Les 6 axes Foulée évalués', runProf.rated >= 6, 'shoe'],
   ];
   return L.map(([id, name, desc, ok, ic]) => ({ id, name, desc, ok: !!ok, ic }));
 }

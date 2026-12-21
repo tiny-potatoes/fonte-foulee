@@ -66,9 +66,9 @@ export function buildContext(db, pid, extra = null) {
     for (const w of wk) {
       const items = w.items.map((it) => {
         const sets = it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}${s.rpe ? `@${s.rpe}` : ''}`).join(', ');
-        return `${exLabel(db, it)}${it.group ? ' (superset)' : ''} [${sets}]`;
+        return `${exLabel(db, it)}${it.group ? ' (superset)' : ''} [${sets}]${it.note ? ` {note : ${it.note}}` : ''}`;
       }).join(' ; ');
-      out.push(`- ${w.date}${w.name ? ` « ${w.name} »` : ''}${w.readiness ? ` [forme : ${L.formLabel(w.readiness)}]` : ''} : ${items}`);
+      out.push(`- ${w.date}${w.name ? ` « ${w.name} »` : ''}${w.readiness ? ` [forme : ${L.formLabel(w.readiness)}]` : ''} : ${items}${w.notes ? ` — note de séance : ${w.notes}` : ''}`);
     }
     const pairs = new Map();
     for (const w of db.workouts) if (w.pid === pid) for (const it of w.items) pairs.set(it.exId + '#' + L.itemVkey(db, it), it);
@@ -113,8 +113,8 @@ function exLabel(db, it) {
   return `${ex.name} (${L.variantLabel(ex, v)} ; ${load})`;
 }
 const descWorkout = (db, w) => (w.readiness ? `Forme du jour : ${L.formLabel(w.readiness)}\n` : 'Forme du jour : non renseignée\n') + w.items.map((it) => {
-  return `- ${exLabel(db, it)}${it.group ? ' (en superset avec l’exo voisin)' : ''} : ` + it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` (${FEEL_TXT[s.rpe] || 'RPE ' + s.rpe})` : ''}`).join(', ');
-}).join('\n');
+  return `- ${exLabel(db, it)}${it.group ? ' (en superset avec l’exo voisin)' : ''} : ` + it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` (${FEEL_TXT[s.rpe] || 'RPE ' + s.rpe})` : ''}`).join(', ') + (it.note ? `\n  Note de l’utilisateur : ${it.note}` : '');
+}).join('\n') + (w.notes ? `\nNote de séance : ${w.notes}` : '');
 const FEEL_TXT = { 6: 'facile', 7: 'correct', 8: 'dur', 9: 'très dur', 10: 'à fond' };
 
 // Séance précédente la plus comparable (le plus d'exercices en commun).

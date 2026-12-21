@@ -11,7 +11,8 @@ export const defaultDb = () => ({
   v: 1, profiles: [], active: null, weights: [], measures: [], customEx: [], exPrefs: {},
   workouts: [], activeWorkout: null, sprints: [], coachLog: [], bigPlans: [], debriefs: [],
   meta: { updatedAt: 0, syncedAt: 0 },
-  settings: { rest: 90, aiKey: '', accessCode: '', aiModel: 'claude-sonnet-5-5', askFeel: true },
+  settings: { rest: 90, aiKey: '', accessCode: '', aiModel: 'claude-sonnet-5-5', askFeel: true, pace: 'standard', prefill: 'prog', tutoDone: false,
+    achSeen: null, achLog: [], notifSeenAt: 0, bigTone: 'tacleur', theme: 'auto' },
 });
 
 export function storageOK() {
@@ -132,7 +133,8 @@ function cleanWorkout(w) {
       let exId = ex, variant = cleanVariant(it.variant);
       if (uniLegacy.has(exId) && !it.variant) variant.uni = true;
       if (LEGACY[exId]) { variant = { ...LEGACY[exId][1], ...variant }; exId = LEGACY[exId][0]; }
-      return { exId, variant, sets: arr(it.sets, cleanSet, 50), ...(g ? { group: g } : {}) };
+      const note = str(it.note, 300).trim();
+      return { exId, variant, sets: arr(it.sets, cleanSet, 50), ...(g ? { group: g } : {}), ...(note ? { note } : {}) };
     }, 40),
   };
 }
@@ -141,6 +143,16 @@ const cleanPrefs = (p) => {
   const r = { repMin, repMax: Math.max(repMin, int(p?.repMax, 1, 100) ?? 12) };
   const inc = num(p?.inc, 0, 50);
   if (inc != null) r.inc = inc;
+  return r;
+};
+// Réglages d'un exo de la bibliothèque : progression + nom affiché + matériels / prises ajoutés
+const cleanPresetPrefs = (p) => {
+  const r = {};
+  if (p?.repMin != null || p?.repMax != null || p?.inc != null) Object.assign(r, cleanPrefs(p));
+  const n = str(p?.name, 60).trim();
+  if (n) r.name = n;
+  if (Array.isArray(p?.equips)) { const e = [...new Set(p.equips.filter((x) => EQUIP[x]))]; if (e.length) r.equips = e; }
+  if (Array.isArray(p?.grips)) { const g = [...new Set(p.grips.filter((x) => GRIPS[x]))]; if (g.length) r.grips = g; }
   return r;
 };
 
@@ -188,7 +200,7 @@ export function sanitize(o) {
   }, 300);
   if (o.exPrefs && typeof o.exPrefs === 'object') {
     uniLegacy = new Set(Object.keys(o.exPrefs).filter((k) => o.exPrefs[k]?.load === 'bras'));
-    for (const k of Object.keys(o.exPrefs).slice(0, 300)) if (id(k)) d.exPrefs[k] = cleanPrefs(o.exPrefs[k]);
+    for (const k of Object.keys(o.exPrefs).slice(0, 300)) if (id(k)) { const c = cleanPresetPrefs(o.exPrefs[k]); if (Object.keys(c).length) d.exPrefs[k] = c; }
   }
   // l'ancienne préférence « par bras » des exos perso aussi
   for (const e of Array.isArray(o.customEx) ? o.customEx : []) if (e?.load === 'bras' && id(e.id)) uniLegacy.add(e.id);
@@ -242,6 +254,9 @@ export function sanitize(o) {
     pace: ['debutant', 'prudent'].includes(s.pace) ? s.pace : 'standard',
     prefill: s.prefill === 'free' ? 'free' : 'prog',
     tutoDone: s.tutoDone === true,
+    achLog: Array.isArray(s.achLog) ? s.achLog.filter((x) => x && typeof x.id === 'string' && /^[a-zA-Z0-9-]{1,24}$/.test(x.id) && Number.isFinite(x.t))
+      .map((x) => ({ id: x.id, t: x.t, ...(typeof x.pid === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(x.pid) ? { pid: x.pid } : {}) })).slice(-200) : [],
+    notifSeenAt: Number.isFinite(s.notifSeenAt) ? s.notifSeenAt : 0,
     achSeen: Array.isArray(s.achSeen) ? s.achSeen.filter((x) => typeof x === 'string' && /^[a-zA-Z0-9]{1,20}$/.test(x)).slice(0, 100) : null,
     bilanSeen: date(s.bilanSeen),
     aiModel: typeof s.aiModel === 'string' && /^[a-z0-9.-]{1,60}$/.test(s.aiModel) ? s.aiModel : 'claude-sonnet-5-5',

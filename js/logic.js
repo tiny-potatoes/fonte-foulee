@@ -231,3 +231,65 @@ export const MEASURE_GUIDE = {
   thigh: 'Au point le plus large de la cuisse, juste sous le pli des fesses, jambe relâchée.',
   calf: 'Au point le plus large du mollet, debout, poids réparti sur les deux jambes.',
 };
+
+/*
+ * POLYGONE FOULÉE — 6 axes notés D → S (barèmes indicatifs, homme ; temps ×1,12 pour une femme).
+ * Temps : départs arrêtés, estimés depuis ta distance la plus proche (même formule que les objectifs).
+ * Seuils = limites des rangs C, B, A, S. Pour les temps, plus bas = mieux.
+ */
+const RUN_STD = {
+  depart: { label: 'Départ', desc: '30 m départ arrêté', dist: 30, t: [5.0, 4.6, 4.25, 3.95] },
+  vitesse: { label: 'Vitesse', desc: '100 m', dist: 100, t: [15.0, 13.6, 12.5, 11.5] },
+  allonge: { label: 'Allonge', desc: '400 m', dist: 400, t: [80, 68, 60, 54] },
+  endurance: { label: 'Endurance', desc: 'allure sur 5 km +', pace: [390, 320, 270, 230] },
+  volume: { label: 'Volume', desc: 'km / semaine', up: [4, 10, 20, 35] },
+  regularite: { label: 'Régularité', desc: 'sorties / semaine', up: [0.5, 1, 2, 3] },
+};
+function scoreDown(v, t) { // plus bas = mieux
+  if (v > t[0]) return Math.max(0, 1 - (v - t[0]) / (t[0] * 0.3));
+  for (let i = 0; i < 3; i++) if (v > t[i + 1]) return 1 + i + (t[i] - v) / (t[i] - t[i + 1]);
+  return Math.min(5, 4 + (t[3] - v) / (t[3] * 0.06));
+}
+function scoreUp(v, t) {
+  if (v < t[0]) return Math.max(0, v / t[0]);
+  for (let i = 0; i < 3; i++) if (v < t[i + 1]) return 1 + i + (v - t[i]) / (t[i + 1] - t[i]);
+  return Math.min(5, 4 + (v - t[3]) / t[3]);
+}
+const RANKS_RUN = ['D', 'C', 'B', 'A', 'S'];
+const rankRun = (sc) => RANKS_RUN[Math.min(4, Math.floor(sc))];
+export function runProfile(db, pid, sex, asOf = new Date().toISOString().slice(0, 10)) {
+  const f = sex === 'F' ? 1.12 : 1;
+  const R = db.sprints.filter((s) => s.pid === pid && s.status === 'done' && s.date <= asOf);
+  const recent = R.filter((s) => daysBetweenISO(s.date, asOf) <= 180);
+  const pbs = {};
+  for (const s of recent) for (const b of s.blocks || []) for (const t of b.times || []) {
+    if (!t || b.start === 'lance') continue;
+    const k = String(b.dist);
+    if (!pbs[k] || t < pbs[k].t) pbs[k] = { t, date: s.date, dist: b.dist, lance: false };
+  }
+  const zones = [];
+  for (const [k, c] of Object.entries(RUN_STD)) {
+    let score = null, detail = '';
+    if (c.dist) {
+      const near = Object.values(pbs).filter((p) => p.dist / c.dist <= 2.5 && c.dist / p.dist <= 2.5);
+      if (near.length) {
+        const r = refTime(pbs, { dist: c.dist, start: 'arrete' });
+        if (r) { score = scoreDown(r.t / f, c.t); detail = `${r.t.toFixed(2).replace('.', ',')} s${r.est ? ` (estimé depuis ton ${r.from} m)` : ''}`; }
+      }
+    } else if (c.pace) {
+      const paces = recent.filter((s) => RUN_KINDS[kindOf(s)].mode === 'distance' && s.km >= 5 && s.dur).map((s) => paceOf(s.km, s.dur));
+      if (paces.length) { const p = Math.min(...paces); score = scoreDown(p / f, c.pace); detail = fmtPace(p); }
+    } else if (k === 'volume') {
+      const km = R.filter((s) => daysBetweenISO(s.date, asOf) < 28).reduce((a, s) => a + runKm(s), 0) / 4;
+      if (R.length) { score = scoreUp(km, c.up); detail = `${(Math.round(km * 10) / 10).toString().replace('.', ',')} km/sem.`; }
+    } else {
+      const n = R.filter((s) => daysBetweenISO(s.date, asOf) < 56).length / 8;
+      if (R.length) { score = scoreUp(n, c.up); detail = `${(Math.round(n * 10) / 10).toString().replace('.', ',')} sortie/sem.`; }
+    }
+    zones.push({ z: k, label: c.label, desc: c.desc, score: score ?? 0, rank: score == null ? null : rankRun(score), detail, thresholds: c });
+  }
+  const rated = zones.filter((z) => z.rank);
+  const avg = rated.length ? zones.reduce((a, z) => a + z.score, 0) / zones.length : 0;
+  return { zones, rated: rated.length, overall: rated.length ? rankRun(avg) : null, avg };
+}
+function daysBetweenISO(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }

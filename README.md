@@ -49,10 +49,18 @@ En haut de chaque séance : **Surcharge** = séries pré-remplies avec l'objecti
 ### Exercices et variantes
 Un exercice par mouvement, puis sa **variante** : matériel (barre, EZ, haltères, machine, poulie, Smith ; poids du corps / lesté / assisté pour dips et tractions), **prise** (pronation, supination, neutre), écartement, **unilatéral**, et la **marque de la machine** (facultatif). Chaque variante a sa propre progression, regroupée sous le même exercice. Les anciennes données sont converties automatiquement.
 
+Les exos se créent en 10 secondes (nom, muscle, matériels, prises) : reps et charges s'ajustent toutes seules. Le **crayon** à côté d'un exo (onglet Fonte → Exos) permet de le renommer ou d'ajouter des matériels / prises. Pour les machines, choisis la marque (Technogym, Matrix, Hammer Strength, Panatta, gym80…).
+
 Pour **réordonner les séries**, glisse leur numéro vers le haut ou le bas (un simple toucher ouvre le ressenti).
 
+### Notes
+Bouton **Note** sur chaque exo pendant la séance (réglage du siège, prise, douleur…) et une note de séance en bas. La dernière note d'un exo est rappelée la fois suivante, et le Big les lit.
+
+### Polygone Foulée
+6 axes notés D → S : **Départ** (30 m), **Vitesse** (100 m), **Allonge** (400 m), **Endurance** (allure sur 5 km et plus), **Volume** (km/semaine), **Régularité** (sorties/semaine). Les temps sont estimés depuis ta distance chronométrée la plus proche. Dans l'onglet Foulée, et sur l'accueil (bascule Fonte / Foulée).
+
 ### Niveaux, XP et succès
-Chaque séance rapporte de l'XP (participation, séries, records, perfs maintenues, supersets, régularité, bonus « mérite » les jours de fatigue). Les sorties Foulée aussi. Niveau + polygone de force sur l'accueil, liste des succès dans Réglages → Mes succès. Fin de séance : vibration (Android), son et animation.
+Chaque séance rapporte de l'XP (participation, séries, records, perfs maintenues, supersets, régularité, bonus « mérite » les jours de fatigue). Les sorties Foulée aussi. Niveau + polygone de force sur l'accueil, liste des succès dans Réglages → Mes succès. Les succès débloqués et passages de niveau arrivent dans la **cloche** en haut. Bonus d'XP pour les séances **jambes**, pour un muscle retravaillé après 10 jours ou plus, et pour un retour après 3 semaines d'absence. 41 succès. Les stats « Depuis le début » sont dans **Succès & stats**. Fin de séance : vibration (Android), son et animation.
 
 ### Séance précédente & forme du jour
 - Chaque série affiche ce que tu as fait **la dernière fois** sur cet exo (colonne « Préc. ») : touche-la pour recopier charge et reps.
@@ -166,10 +174,13 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 
 ## 6. Personnaliser et mettre à jour
 
+**Mises à jour automatiques** : l'appli installée sur l'écran d'accueil vérifie s'il y a une nouvelle version à chaque fois que tu la rouvres, et se recharge toute seule (si une fenêtre est ouverte, elle attend que tu quittes l'appli). Le numéro de version est en bas des Réglages.
+
+
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/exercises.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.6.0` → `fonte-v1.6.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.7.0` → `fonte-v1.7.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
