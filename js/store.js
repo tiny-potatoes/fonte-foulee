@@ -1,6 +1,6 @@
 // Stockage local (localStorage) avec chiffrement optionnel AES-GCM 256.
 // Aucune donnée n'est envoyée à un serveur : tout reste sur le téléphone.
-import { MUSCLES, EQUIP, MEASURES, COLORS, OLD_COLORS, SPRINT_TYPES, STARTS, LOADS, FORM_TAGS, ALL_ZONES, RUN_KINDS } from './logic.js';
+import { MUSCLES, EQUIP, GRIPS, WIDTHS, LEGACY, MEASURES, COLORS, OLD_COLORS, SPRINT_TYPES, STARTS, FORM_TAGS, ALL_ZONES, RUN_KINDS } from './logic.js';
 
 const KP = 'ff:data', KE = 'ff:enc', KC = 'ff:corrupt';
 const ITER = 600000; // PBKDF2-SHA256, recommandation OWASP
@@ -103,6 +103,19 @@ function cleanReady(r) {
   const level = int(r?.level, 1, 5);
   return level ? { level, tags: Array.isArray(r.tags) ? [...new Set(r.tags.filter((t) => FORM_TAGS.includes(t)))] : [] } : null;
 }
+// Exos dont l'ancienne préférence « charge par bras » devient « unilatéral »
+let uniLegacy = new Set();
+function cleanVariant(v) {
+  if (!v || typeof v !== 'object') return {};
+  const o = {};
+  if (EQUIP[v.equip]) o.equip = v.equip;
+  if (GRIPS[v.grip]) o.grip = v.grip;
+  if (WIDTHS[v.width]) o.width = v.width;
+  if (v.uni === true) o.uni = true;
+  const m = str(v.machine, 40).trim();
+  if (m) o.machine = m;
+  return o;
+}
 function cleanWorkout(w) {
   if (!w || typeof w !== 'object') return null;
   const i = id(w.id), pid = id(w.pid), d = date(w.date);
@@ -111,24 +124,30 @@ function cleanWorkout(w) {
     id: i, pid, date: d, start: num(w.start, 0, 1e14) ?? Date.now(), end: num(w.end, 0, 1e14),
     name: str(w.name, 60), notes: str(w.notes, 1000),
     readiness: cleanReady(w.readiness),
+    mode: w.mode === 'free' ? 'free' : 'prog',
     items: arr(w.items, (it) => {
       const ex = id(it?.exId);
       if (!ex) return null;
       const g = typeof it.group === 'string' && /^[a-z0-9]{1,12}$/.test(it.group) ? it.group : null;
-      return { exId: ex, sets: arr(it.sets, cleanSet, 50), ...(g ? { group: g } : {}) };
+      let exId = ex, variant = cleanVariant(it.variant);
+      if (uniLegacy.has(exId) && !it.variant) variant.uni = true;
+      if (LEGACY[exId]) { variant = { ...LEGACY[exId][1], ...variant }; exId = LEGACY[exId][0]; }
+      return { exId, variant, sets: arr(it.sets, cleanSet, 50), ...(g ? { group: g } : {}) };
     }, 40),
   };
 }
 const cleanPrefs = (p) => {
   const repMin = int(p?.repMin, 1, 50) ?? 8;
-  const r = { repMin, repMax: Math.max(repMin, int(p?.repMax, 1, 100) ?? 12), inc: num(p?.inc, 0, 50) ?? 2.5 };
-  if (Object.keys(LOADS).includes(p?.load)) r.load = p.load;
+  const r = { repMin, repMax: Math.max(repMin, int(p?.repMax, 1, 100) ?? 12) };
+  const inc = num(p?.inc, 0, 50);
+  if (inc != null) r.inc = inc;
   return r;
 };
 
 export function sanitize(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('format');
   const d = defaultDb();
+  uniLegacy = new Set();
   d.profiles = arr(o.profiles, (p) => {
     const i = id(p?.id), n = str(p?.name, 30).trim();
     if (!i || !n) return null;
@@ -138,6 +157,7 @@ export function sanitize(o) {
       id: i, name: n, sex: p.sex === 'F' ? 'F' : 'M', birth: date(p.birth), height: num(p.height, 100, 250),
       activity: num(p.activity, 1.2, 2) ?? 1.55, color: oneOf(OLD_COLORS[p.color] || p.color, COLORS, COLORS[0]),
       remind: { on: p.remind?.on !== false, days, time: /^\d{2}:\d{2}$/.test(p.remind?.time) ? p.remind.time : '08:00' },
+      bigNotes: str(p.bigNotes, 1500),
       weekly: { on: p.weekly?.on !== false, time: /^\d{2}:\d{2}$/.test(p.weekly?.time) ? p.weekly.time : '19:00' },
     };
   }, 20);
@@ -160,11 +180,18 @@ export function sanitize(o) {
     const i = id(e?.id), n = str(e?.name, 60).trim();
     if (!i || !n) return null;
     const zone = ALL_ZONES.some((z) => z[0] === e.zone) ? e.zone : null;
-    return { id: i, name: n, muscle: oneOf(e.muscle, MUSCLES, 'Autre'), equip: oneOf(e.equip, Object.keys(EQUIP), 'machine'), custom: true, ...cleanPrefs(e), ...(zone ? { zone } : {}) };
+    const equip = oneOf(e.equip, Object.keys(EQUIP), 'machine');
+    const equips = Array.isArray(e.equips) ? [...new Set(e.equips.filter((x) => EQUIP[x]))].slice(0, 9) : [];
+    const grips = Array.isArray(e.grips) ? [...new Set(e.grips.filter((x) => GRIPS[x]))] : [];
+    return { id: i, name: n, muscle: oneOf(e.muscle, MUSCLES, 'Autre'), equip, equips: equips.length ? equips : [equip], ...(grips.length ? { grips } : {}),
+      custom: true, ...cleanPrefs(e), ...(zone ? { zone } : {}) };
   }, 300);
   if (o.exPrefs && typeof o.exPrefs === 'object') {
+    uniLegacy = new Set(Object.keys(o.exPrefs).filter((k) => o.exPrefs[k]?.load === 'bras'));
     for (const k of Object.keys(o.exPrefs).slice(0, 300)) if (id(k)) d.exPrefs[k] = cleanPrefs(o.exPrefs[k]);
   }
+  // l'ancienne préférence « par bras » des exos perso aussi
+  for (const e of Array.isArray(o.customEx) ? o.customEx : []) if (e?.load === 'bras' && id(e.id)) uniLegacy.add(e.id);
   d.workouts = arr(o.workouts, cleanWorkout);
   d.activeWorkout = o.activeWorkout ? cleanWorkout(o.activeWorkout) : null;
   d.sprints = arr(o.sprints, (s) => {
@@ -189,9 +216,10 @@ export function sanitize(o) {
   });
   d.bigPlans = arr(o.bigPlans, (b) => {
     const pid = id(b?.pid), exId = id(b?.exId), wid = id(b?.wid), dt = date(b?.date);
-    if (!pid || !exId || !wid || !dt) return null;
+    const vk = typeof b?.vk === 'string' && b.vk.length <= 120 ? b.vk : null;
+    if (!pid || !exId || !wid || !dt || vk == null) return null;
     const sets = arr(b.sets, (x) => { const kg = num(x?.kg, 0, 1000), reps = int(x?.reps, 1, 100); return kg == null || !reps ? null : { kg, reps }; }, 10);
-    return sets.length ? { pid, exId, wid, date: dt, sets, note: str(b.note, 300) } : null;
+    return sets.length ? { pid, exId, wid, vk, date: dt, sets, note: str(b.note, 300) } : null;
   }, 300);
   d.debriefs = arr(o.debriefs, (x) => {
     const pid = id(x?.pid), wid = id(x?.wid), dt = date(x?.date);
@@ -211,6 +239,10 @@ export function sanitize(o) {
     push: s.push === true,
     bigTone: s.bigTone === 'cool' ? 'cool' : 'tacleur',
     theme: ['light', 'dark'].includes(s.theme) ? s.theme : 'auto',
+    pace: ['debutant', 'prudent'].includes(s.pace) ? s.pace : 'standard',
+    prefill: s.prefill === 'free' ? 'free' : 'prog',
+    tutoDone: s.tutoDone === true,
+    achSeen: Array.isArray(s.achSeen) ? s.achSeen.filter((x) => typeof x === 'string' && /^[a-zA-Z0-9]{1,20}$/.test(x)).slice(0, 100) : null,
     bilanSeen: date(s.bilanSeen),
     aiModel: typeof s.aiModel === 'string' && /^[a-z0-9.-]{1,60}$/.test(s.aiModel) ? s.aiModel : 'claude-sonnet-5-5',
   };

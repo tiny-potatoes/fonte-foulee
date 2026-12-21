@@ -28,12 +28,14 @@ export const QUESTIONS = [
   'Comment améliorer ma course et mes chronos ?',
 ];
 
-export function buildContext(db, pid) {
+export function buildContext(db, pid, extra = null) {
   const p = db.profiles.find((x) => x.id === pid);
   const today = todayISO();
   const out = [`Date du jour : ${today}`];
   const a = L.age(p.birth);
-  out.push(`Profil : ${p.sex === 'F' ? 'femme' : 'homme'}${a ? `, ${a} ans` : ''}${p.height ? `, ${p.height} cm` : ''}. Pratique la musculation et le sprint.`);
+  out.push(`Profil : ${p.sex === 'F' ? 'femme' : 'homme'}${a ? `, ${a} ans` : ''}${p.height ? `, ${p.height} cm` : ''}. Pratique la musculation (« Fonte ») et la course / le sprint (« Foulée »).`);
+  if (p.bigNotes?.trim()) out.push(`\n## Ce que le Big doit savoir (écrit par l'utilisateur)\n${p.bigNotes.trim()}`);
+  if (extra?.level) out.push(`Gamification : niveau ${extra.level.n} (${extra.level.title}), ${extra.level.xp} XP, ${extra.ach} succès débloqués.`);
 
   const ws = db.weights.filter((w) => w.pid === pid).sort((x, y) => x.date.localeCompare(y.date));
   const recentW = ws.filter((w) => daysBetween(w.date, today) <= 90);
@@ -63,19 +65,20 @@ export function buildContext(db, pid) {
     out.push('\n## Séances de musculation (45 derniers jours, plus récentes en premier)');
     for (const w of wk) {
       const items = w.items.map((it) => {
-        const ex = L.getEx(db, it.exId);
         const sets = it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)}×${s.reps}${s.rpe ? `@${s.rpe}` : ''}`).join(', ');
-        return `${ex.name}${loadNote(ex)}${it.group ? ' (superset)' : ''} [${sets}]`;
+        return `${exLabel(db, it)}${it.group ? ' (superset)' : ''} [${sets}]`;
       }).join(' ; ');
       out.push(`- ${w.date}${w.name ? ` « ${w.name} »` : ''}${w.readiness ? ` [forme : ${L.formLabel(w.readiness)}]` : ''} : ${items}`);
     }
-    const exIds = [...new Set(db.workouts.filter((w) => w.pid === pid).flatMap((w) => w.items.map((i) => i.exId)))];
+    const pairs = new Map();
+    for (const w of db.workouts) if (w.pid === pid) for (const it of w.items) pairs.set(it.exId + '#' + L.itemVkey(db, it), it);
     const prog = [];
-    for (const exId of exIds) {
-      const H = L.exHistory(db, pid, exId);
+    for (const it of pairs.values()) {
+      const vk = L.itemVkey(db, it);
+      const H = L.exHistory(db, pid, it.exId, vk);
       if (H.length < 2) continue;
-      const ex = L.getEx(db, exId), first = H.at(-1), last = H[0], sg = L.suggest(db, pid, exId);
-      prog.push(`- ${ex.name}${loadNote(ex)} (fourchette ${ex.repMin}-${ex.repMax}) : 1RM estimé ${fmt(first.e1rm)} kg (${first.date}) → ${fmt(last.e1rm)} kg (${last.date}), ${H.length} séances. Suggestion de l'app : ${sg.title} (${sg.target}).`);
+      const ex = L.getEx(db, it.exId), first = H.at(-1), last = H[0], sg = L.suggest(db, pid, it.exId, vk);
+      prog.push(`- ${exLabel(db, it)} (fourchette ${ex.repMin}-${ex.repMax}) : 1RM estimé ${fmt(first.e1rm)} kg (${first.date}) → ${fmt(last.e1rm)} kg (${last.date}), ${H.length} séances. Suggestion de l'app : ${sg.title} (${sg.target}).`);
     }
     if (prog.length) out.push('\n## Progression par exercice\n' + prog.join('\n'));
   }
@@ -103,10 +106,14 @@ export function buildContext(db, pid) {
   return out.join('\n').slice(0, 14000);
 }
 
-const loadNote = (ex) => (ex.load === 'bras' ? ' (kg par bras)' : ex.load === 'haltere' ? ' (kg par haltère)' : ex.load === 'lest' ? ' (lest ajouté au poids du corps)' : '');
+// « Curl pupitre (Haltères · un bras) — charge par haltère »
+function exLabel(db, it) {
+  const ex = L.getEx(db, it.exId), v = L.itemVariant(db, it);
+  const load = v.equip === 'haltere' ? 'kg par haltère' : v.equip === 'lest' || v.equip === 'pdc' ? 'kg de lest ajouté au poids du corps' : v.equip === 'assiste' ? 'kg d’assistance (moins = plus dur)' : v.uni ? 'kg par côté' : 'charge totale';
+  return `${ex.name} (${L.variantLabel(ex, v)} ; ${load})`;
+}
 const descWorkout = (db, w) => (w.readiness ? `Forme du jour : ${L.formLabel(w.readiness)}\n` : 'Forme du jour : non renseignée\n') + w.items.map((it) => {
-  const ex = L.getEx(db, it.exId);
-  return `- ${ex.name}${loadNote(ex)}${it.group ? ' (en superset avec l’exo voisin)' : ''} : ` + it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` (${FEEL_TXT[s.rpe] || 'RPE ' + s.rpe})` : ''}`).join(', ');
+  return `- ${exLabel(db, it)}${it.group ? ' (en superset avec l’exo voisin)' : ''} : ` + it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` (${FEEL_TXT[s.rpe] || 'RPE ' + s.rpe})` : ''}`).join(', ');
 }).join('\n');
 const FEEL_TXT = { 6: 'facile', 7: 'correct', 8: 'dur', 9: 'très dur', 10: 'à fond' };
 
@@ -126,8 +133,8 @@ export function previousComparable(db, w) {
 export function debriefQuestion(db, w) {
   const prev = previousComparable(db, w);
   const algo = w.items.map((it) => {
-    const ex = L.getEx(db, it.exId), sg = L.suggest(db, w.pid, it.exId);
-    return `- id "${ex.id}" · ${ex.name}${loadNote(ex)} · fourchette ${ex.repMin}-${ex.repMax} reps · incrément ${fmt(ex.inc, 2)} kg → ${sg.title} : ${sg.target}`;
+    const ex = L.getEx(db, it.exId), v = L.itemVariant(db, it), sg = L.suggest(db, w.pid, it.exId, L.vkey(v));
+    return `- id "${ex.id}" · ${exLabel(db, it)} · fourchette ${ex.repMin}-${ex.repMax} reps · incrément ${fmt(L.incFor(ex, v.equip), 2)} kg → ${sg.title} : ${sg.target}`;
   }).join('\n');
   return `TÂCHE : fais le bilan de la séance que je viens de terminer et prépare précisément la prochaine.
 
@@ -160,11 +167,12 @@ export function parseDebrief(text, db, w) {
       if (!item || !Array.isArray(it.sets)) continue;
       const ex = L.getEx(db, item.exId);
       const top = Math.max(...item.sets.map((s) => s.kg || 0));
-      const inc = ex.inc > 0 ? ex.inc : 2.5;
+      const v = L.itemVariant(db, item);
+      const inc = L.incFor(ex, v.equip) || 2.5;
       const sets = it.sets.slice(0, 10).map((s) => ({ kg: L.roundKg(Number(s?.kg)), reps: Math.round(Number(s?.reps)) }))
         .filter((s) => Number.isFinite(s.kg) && s.kg >= 0 && s.kg <= top * 1.2 + 2 * inc && s.kg >= top * 0.7 - inc && s.reps >= 1 && s.reps <= 50);
       if (sets.length !== it.sets.length || !sets.length) continue;
-      plans.push({ exId: item.exId, sets, note: String(it.note || '').slice(0, 300) });
+      plans.push({ exId: item.exId, vk: L.vkey(v), sets, note: String(it.note || '').slice(0, 300) });
     }
   }
   return { md, plans };

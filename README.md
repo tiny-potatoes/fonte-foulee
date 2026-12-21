@@ -34,13 +34,25 @@ Chacun installe l'appli sur son propre téléphone ; les données de chacun rest
 
 **Apparence** : design épuré façon iOS, **clair / sombre / auto** (Réglages → Apparence).
 
-### Surcharge progressive (double progression)
-Chaque exo a une fourchette de reps (ex. 6–10 au développé couché) et un incrément (ex. +2,5 kg).
-1. Même charge → vise **+1 rep par série** à chaque séance.
-2. Toutes les séries au haut de la fourchette (et pas « À fond ») → **+incrément**, retour au bas de la fourchette.
-3. 3 séances à la même charge sans gagner de reps → **décharge −10 %**, puis tu remontes.
+### Surcharge progressive (double progression adaptée au ressenti)
+Chaque exo a une fourchette de reps (ex. 6–10 au développé couché) et un incrément (auto selon le matériel : 2,5 kg barre, 2 kg haltères, 5 kg machine…).
+1. Séries toutes **Faciles/Correctes** → **+2 reps par série** (ou la charge monte directement si tu es près du haut de la fourchette).
+2. Séries **Dures/Très dures** → **+1 rep**. **À fond** → tu consolides.
+3. Toutes les séries au haut de la fourchette → **+incrément**, retour au bas de la fourchette.
+4. 3 séances stagnantes (hors jours de fatigue) → **décharge −10 %**.
 
-Fourchette et incrément modifiables : Muscu → Exercices → touche l'exo.
+Rythme réglable dans Réglages → Progression : **Débutant / Standard / Prudent**.
+
+### Mode Surcharge / Libre
+En haut de chaque séance : **Surcharge** = séries pré-remplies avec l'objectif du jour (plan du Big, sinon l'algorithme), tu valides ✓ ou tu corriges. **Libre** = champs vides (la colonne « Préc. » reste). Mode par défaut dans Réglages.
+
+### Exercices et variantes
+Un exercice par mouvement, puis sa **variante** : matériel (barre, EZ, haltères, machine, poulie, Smith ; poids du corps / lesté / assisté pour dips et tractions), **prise** (pronation, supination, neutre), écartement, **unilatéral**, et la **marque de la machine** (facultatif). Chaque variante a sa propre progression, regroupée sous le même exercice. Les anciennes données sont converties automatiquement.
+
+Pour **réordonner les séries**, glisse leur numéro vers le haut ou le bas (un simple toucher ouvre le ressenti).
+
+### Niveaux, XP et succès
+Chaque séance rapporte de l'XP (participation, séries, records, perfs maintenues, supersets, régularité, bonus « mérite » les jours de fatigue). Les sorties Foulée aussi. Niveau + polygone de force sur l'accueil, liste des succès dans Réglages → Mes succès. Fin de séance : vibration (Android), son et animation.
 
 ### Séance précédente & forme du jour
 - Chaque série affiche ce que tu as fait **la dernière fois** sur cet exo (colonne « Préc. ») : touche-la pour recopier charge et reps.
@@ -156,15 +168,17 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
-- **Exercices** : liste `PRESETS` dans `js/logic.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.5.0` → `fonte-v1.5.1`) pour que les téléphones récupèrent la mise à jour.
+- **Exercices** : liste `PRESETS` dans `js/exercises.js` (ou crée-les dans l'appli).
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.6.0` → `fonte-v1.6.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
 index.html            page d'entrée + CSP
 css/app.css           design
 js/app.js             écrans & navigation
-js/logic.js           surcharge progressive, IMC, sprint
+js/logic.js           IMC, mensurations, Foulée
+js/exercises.js       exercices, variantes, surcharge progressive, rangs
+js/game.js            XP, niveaux, succès
 js/store.js           stockage local, chiffrement, validation
 js/coach.js           le Big (contexte + appel)
 js/config.js          adresse du relais du Big
