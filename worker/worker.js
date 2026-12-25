@@ -2,7 +2,8 @@
 //  • POST /       → transmet les questions du Big à l'API Claude (la clé reste cachée ici)
 //  • GET/PUT /sync → sauvegarde cloud chiffrée de chaque personne (Cloudflare KV)
 //  • /push/*       → notifications (bilan du dimanche, rappels de pesée), envoyées par le Cron Trigger
-//                    « */15 * * * * » (Settings → Triggers → Cron Triggers)
+//                    « * * * * * » (Settings → Triggers → Cron Triggers)
+//  • GET/POST /stt → mode vocal : transcrit un court enregistrement (Workers AI, Whisper). Rien n'est gardé.
 //
 // Variables (Settings → Variables and Secrets) :
 //   ANTHROPIC_API_KEY  (Secret)  ta clé sk-ant-...
@@ -10,6 +11,8 @@
 //   ALLOWED_ORIGIN     (Texte)   ex. "https://ton-pseudo.github.io" (sans / à la fin)
 // Liaison (Bindings → KV namespace) pour la sauvegarde cloud :
 //   SYNC               → un espace KV, par ex. « fonte-sync »
+// Liaison (Bindings → Workers AI) pour le mode vocal :
+//   AI                 → Workers AI (offre gratuite)
 //
 // Les sauvegardes sont chiffrées sur le téléphone : ce relais ne voit qu'un bloc illisible.
 
@@ -17,6 +20,8 @@ const MODELS = ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'];
 const MAX_BODY = 60000;          // question au Big (octets)
 const MAX_BODY_IMG = 4_500_000;  // import d'une séance en photo (images compressées par l'appli)
 const MAX_BACKUP = 4_000_000;    // sauvegarde (octets)
+const MAX_AUDIO = 1_400_000;     // ~30 s de voix (WAV 16 kHz mono, en base64)
+const STT_HINT = 'Séance de musculation. Série 1, 8 reps, 40 kg, 2 en réserve. Tractions pronation, développé couché haltères, élévations latérales, soulevé de terre, dips lesté, élastique, superset.';
 const MAX_TOKENS = 1600;
 const MAX_TOKENS_IMPORT = 4000;  // transcription d'un carnet (plusieurs séances)
 // Messages acceptés : texte, et images JPEG / PNG / WebP (3 max). Tout le reste est refusé.
@@ -258,6 +263,25 @@ export default {
         return reply(200, { ok: true, savedAt: j.savedAt });
       }
       return reply(405, { error: { message: 'Méthode non autorisée' } });
+    }
+
+    // ---------- Mode vocal ----------
+    if (path === '/stt') {
+      if (!env.AI) return reply(501, { error: { message: 'Liaison Workers AI « AI » manquante sur le worker' } });
+      if (req.method === 'GET') return reply(200, { ready: true });
+      if (req.method !== 'POST') return reply(405, { error: { message: 'Méthode non autorisée' } });
+      const raw = await req.text();
+      if (raw.length > MAX_AUDIO) return reply(413, { error: { message: 'Enregistrement trop long (30 s max)' } });
+      let audio;
+      try { audio = JSON.parse(raw).audio; } catch { return reply(400, { error: { message: 'JSON invalide' } }); }
+      if (typeof audio !== 'string' || !audio.startsWith('UklGR') || !/^[A-Za-z0-9+/=]+$/.test(audio)) return reply(400, { error: { message: 'Audio non accepté' } });
+      try {
+        const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio, language: 'fr', initial_prompt: STT_HINT });
+        return reply(200, { text: String(r?.text || '').slice(0, 1000) });
+      } catch (e) {
+        const quota = /neuron|limit|quota|429/i.test(String(e?.message));
+        return reply(502, { error: { message: quota ? 'Quota gratuit de transcription atteint pour aujourd’hui' : 'La transcription a échoué : réessaie' } });
+      }
     }
 
     // ---------- Question au Big ----------

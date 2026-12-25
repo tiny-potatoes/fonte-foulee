@@ -74,8 +74,8 @@ Sur la carte d'un exo : **« Superset »** → choisis l'exo à enchaîner (ou m
 - **Semaine** : séries de travail par muscle (repère 10–20 séries / muscle / semaine), séances muscu et sprint, et le **bilan de la semaine** (rangs gagnés, muscles oubliés, avis du Big). Le dimanche soir et le lundi, une bannière te le propose sur l'accueil.
 - **Niveau** : ton **polygone de force** sur 7 groupes (pecs, dos, épaules, biceps, triceps, quadris, ischios/fessiers) avec un rang **D → C → B → A → S** par muscle et un rang global. Calculé sur ton meilleur 1RM estimé (120 derniers jours) rapporté à ton poids de corps, avec des barèmes de force indicatifs. Chaque muscle indique ce qu'il faut soulever pour passer au rang suivant.
 
-### Mode vocal
-Bouton **Vocal** en haut de la séance : touche et parle (ou dicte avec le micro du clavier). Exemples : « série 1, 8 reps, 40 kg, 2 en réserve », « même chose », « ajoute développé couché barre prise large », « passe aux dips », « superset avec élévations latérales », « 8 reps élastique rouge », « note : siège cran 4 », « termine la séance ». L'appli affiche ce qu'elle a compris avant d'appliquer, et tout s'annule d'un geste. Les phrases sont analysées sur le téléphone ; si une phrase reste incomprise, tu peux demander au Big.
+### Mode vocal (bêta, éteint par défaut)
+**Réglages → Séance → Mode vocal** : l'appli te fait dire une phrase d'essai et ne s'active que si elle l'a comprise. Un bouton **Vocal** apparaît alors dans la séance : touche, parle, touche à nouveau. L'ordre des mots est libre (« tractions pronation, série 1, 8 reps » ou l'inverse). L'appli montre ce qu'elle va faire, ce qui manque et ce qu'elle n'a pas compris ; rien n'est validé si la charge ou les reps manquent. Nécessite l'étape 4.g. Sans elle, tu peux l'activer avec la dictée du clavier.
 
 ### Poids du corps : lest et aide
 Tractions, dips, pompes… : plus de choix « lesté / assisté ». Le bouton **+ / −** à côté des kilos : **+10** = 10 kg de lest, **−15** = 15 kg d'aide (élastique, machine), **0** = poids du corps seul. Enregistre tes élastiques (Réglages → Séance → Mes élastiques) pour les choisir sans taper de chiffre. La progression est continue : moins d'aide → poids du corps → plus de lest. Les anciennes séances « lesté » et « assisté » ont été fusionnées automatiquement.
@@ -97,6 +97,9 @@ Après chaque série validée, l'appli te demande comment tu te sens : **Facile*
 ### Pesée & mensurations
 - À chaque pesée : **à jeun ?** et **passé aux toilettes ?** Une pesée hors conditions standard est signalée dans l'historique (et le Big en tient compte).
 - Mensurations : bouton **« ? »** à côté de chaque mesure → bonhomme animé qui montre où placer le mètre ruban, avec les consignes.
+
+### Assiette (alimentation)
+**Corps → Assiette** : 6 principes à cocher par jour, plus poisson et légumes secs sur la semaine. Aucune calorie, aucun XP ; un jour vide ne compte pas contre toi. **Ton profil de départ** (7 questions) indique les nutriments à surveiller. Repères : Manger Bouger et Anses. Pas un avis médical.
 
 ### Rappels (pesée + tour de taille 3×/semaine)
 Choisis les jours et l'heure dans **Corps → Rappels**, puis active les notifications (**Réglages → Notifications**, voir 4.e). Dans l'appli, une bannière te le rappelle aussi les jours de pesée.
@@ -166,6 +169,13 @@ Tu reçois : le **bilan de la semaine** le dimanche (19 h par défaut, réglable
 - Le relais plafonne chaque réponse (1 600 tokens) : de l'ordre de quelques centimes par question avec Sonnet.
 - Couper l'accès de quelqu'un : retire son code de `ACCESS_CODES` → Deploy.
 
+### g. Activer le mode vocal (2 min, gratuit)
+1. Remplace le code du worker par `worker/worker.js` → **Deploy**.
+2. Sur le worker : **Bindings → Add → Workers AI**, nom de variable **`AI`** (en majuscules) → **Deploy**.
+3. Dans l'appli : **Réglages → Séance → Mode vocal** → fais l'essai.
+
+La voix est transcrite par Cloudflare (modèle Whisper) puis oubliée : l'appli et le relais ne la gardent pas. L'offre gratuite de Workers AI (10 000 « neurones » par jour) couvre très largement quelques séances.
+
 ### Qui peut faire quoi
 - Un visiteur de ton site **sans code** : refusé par le relais.
 - Un autre site qui essaierait d'utiliser ton relais : refusé (contrôle de l'origine).
@@ -192,7 +202,7 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/exercises.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.8.0` → `fonte-v1.8.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.9.0` → `fonte-v1.9.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
@@ -202,7 +212,9 @@ js/app.js             écrans & navigation
 js/logic.js           IMC, mensurations, Foulée
 js/exercises.js       exercices, variantes, surcharge progressive, rangs
 js/game.js            XP, niveaux, succès
-js/voice.js           mode vocal et import de carnets (analyse des phrases)
+js/voice.js           compréhension des phrases (vocal, import de carnets)
+js/mic.js             micro → texte (enregistrement, envoi au relais)
+js/nutri.js           alimentation : principes et profil de départ
 js/store.js           stockage local, chiffrement, validation
 js/coach.js           le Big (contexte + appel)
 js/config.js          adresse du relais du Big

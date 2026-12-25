@@ -1,6 +1,7 @@
 // Stockage local (localStorage) avec chiffrement optionnel AES-GCM 256.
 // Aucune donnée n'est envoyée à un serveur : tout reste sur le téléphone.
 import { MUSCLES, EQUIP, GRIPS, WIDTHS, LEGACY, MEASURES, COLORS, OLD_COLORS, SPRINT_TYPES, STARTS, FORM_TAGS, ALL_ZONES, RUN_KINDS } from './logic.js';
+import { IDS as FOOD_IDS, QUESTIONS as FOOD_Q } from './nutri.js';
 
 const KP = 'ff:data', KE = 'ff:enc', KC = 'ff:corrupt';
 const ITER = 600000; // PBKDF2-SHA256, recommandation OWASP
@@ -12,8 +13,8 @@ export const defaultDb = () => ({
   workouts: [], activeWorkout: null, sprints: [], coachLog: [], bigPlans: [], debriefs: [],
   meta: { updatedAt: 0, syncedAt: 0 },
   settings: { rest: 90, aiKey: '', accessCode: '', aiModel: 'claude-sonnet-5-5', askFeel: true, pace: 'standard', prefill: 'prog', tutoDone: false,
-    achSeen: null, achLog: [], notifSeenAt: 0, bigTone: 'tacleur', theme: 'auto', bands: [], bigAnim: true, notifAsk: false, lastExport: 0 },
-  trash: [],
+    achSeen: null, achLog: [], notifSeenAt: 0, bigTone: 'tacleur', theme: 'auto', bands: [], bigAnim: true, notifAsk: false, lastExport: 0, voice: false },
+  trash: [], meals: [],
 });
 
 export function storageOK() {
@@ -108,6 +109,13 @@ function cleanReady(r) {
 }
 // Exos dont l'ancienne préférence « charge par bras » devient « unilatéral »
 let uniLegacy = new Set();
+// Alimentation : réponses du profil de départ (valeurs fermées uniquement)
+const cleanFood = (f) => {
+  if (!f || typeof f !== 'object') return null;
+  const r = {};
+  for (const [k, , opts] of FOOD_Q) if (opts.some(([v]) => v === f[k])) r[k] = f[k];
+  return Object.keys(r).length ? r : null;
+};
 const bwEquip = (e) => (e === 'lest' || e === 'assiste' ? 'pdc' : e);
 function cleanVariant(v) {
   if (!v || typeof v !== 'object') return {};
@@ -178,10 +186,18 @@ export function sanitize(o) {
       activity: num(p.activity, 1.2, 2) ?? 1.55, color: oneOf(OLD_COLORS[p.color] || p.color, COLORS, COLORS[0]),
       remind: { on: p.remind?.on !== false, days, time: /^\d{2}:\d{2}$/.test(p.remind?.time) ? p.remind.time : '08:00' },
       bigNotes: str(p.bigNotes, 1500),
+      ...(cleanFood(p.food) ? { food: cleanFood(p.food) } : {}),
       weekly: { on: p.weekly?.on !== false, time: /^\d{2}:\d{2}$/.test(p.weekly?.time) ? p.weekly.time : '19:00' },
     };
   }, 20);
   d.active = id(o.active);
+  const seen = new Set();
+  d.meals = arr(o.meals, (m) => {
+    const pid = id(m?.pid), dt = date(m?.date), ok = Array.isArray(m?.ok) ? [...new Set(m.ok.filter((x) => FOOD_IDS.includes(x)))] : [];
+    if (!pid || !dt || !ok.length || seen.has(pid + dt)) return null;
+    seen.add(pid + dt);
+    return { pid, date: dt, ok };
+  });
   const cleanWeight = (w) => {
     const i = id(w?.id), pid = id(w?.pid), dt = date(w?.date), kg = num(w?.kg, 20, 400);
     if (!i || !pid || !dt || !kg) return null;
@@ -278,6 +294,7 @@ export function sanitize(o) {
     tutoDone: s.tutoDone === true,
     bands: arr(s.bands, (b) => { const n = str(b?.name, 24).trim(), kg = num(b?.kg, 0.5, 150); return n && kg ? { name: n, kg } : null; }, 10),
     bigAnim: s.bigAnim !== false,
+    voice: s.voice === true,
     notifAsk: s.notifAsk === true,
     lastExport: num(s.lastExport, 0, 1e14) || 0,
     achLog: Array.isArray(s.achLog) ? s.achLog.filter((x) => x && typeof x.id === 'string' && /^[a-zA-Z0-9-]{1,24}$/.test(x.id) && Number.isFinite(x.t))

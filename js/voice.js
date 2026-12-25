@@ -9,7 +9,7 @@ const UNITS = { zero: 0, un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, s
   quatorze: 14, quinze: 15, seize: 16, 'dix-sept': 17, 'dix-huit': 18, 'dix-neuf': 19, vingt: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60,
   'soixante-dix': 70, 'quatre-vingt': 80, 'quatre-vingts': 80, 'quatre-vingt-dix': 90, cent: 100 };
 export function wordsToDigits(t) {
-  let s = ` ${t} `;
+  let s = ` ${t} `.replace(/\b(?:(deux|trois|quatre)\s+)?cents?\b/g, (m, a) => ` c${a ? UNITS[a] * 100 : 100} `);
   // « quarante-cinq », « vingt et un », « cent vingt »
   s = s.replace(/\b(cent\s+)?((?:vingt|trente|quarante|cinquante|soixante(?:-dix)?|quatre-vingts?(?:-dix)?)(?:[- ]et[- ]un|[- ](?:un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|dix-sept|dix-huit|dix-neuf))?)\b/g,
     (m, c, body) => {
@@ -23,8 +23,8 @@ export function wordsToDigits(t) {
       if (u) n += UNITS[u] ?? 0;
       return ` ${(c ? 100 : 0) + n} `;
     });
-  s = s.replace(/\bcent\b/g, ' 100 ');
   s = s.replace(/\b(zero|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix-sept|dix-huit|dix-neuf|dix|onze|douze|treize|quatorze|quinze|seize)\b/g, (m) => ` ${UNITS[m]} `);
+  s = s.replace(/\bc(\d00)\s+(\d{1,2})(?=\s)(?!\s+(?:reps?|repetitions?|fois|series?)\b)/g, (m, a, b) => ` ${Number(a) + Number(b)} `).replace(/\bc(\d00)\b/g, ' $1 ');
   s = s.replace(/(\d+)\s+et\s+demie?\b/g, (m, a) => `${a}.5`).replace(/(\d+)\s+virgule\s+(\d)\b/g, '$1.$2').replace(/(\d+),(\d)\b/g, '$1.$2');
   return s.replace(/\s+/g, ' ').trim();
 }
@@ -32,7 +32,7 @@ export function wordsToDigits(t) {
 // ---------- Exercices : synonymes et abréviations de salle ----------
 const SYN = [
   ['p-bench', ['developpe couche', 'dev couche', 'dc', 'bench', 'bench press', 'couche']],
-  ['p-incline-db', ['developpe incline', 'dev incline', 'incline', 'di']],
+  ['p-incline-db', ['developpe incline', 'dev incline', 'incline', 'developpe couche incline', 'dev couche incline']],
   ['p-pecdeck', ['pec deck', 'peck deck', 'butterfly', 'ecarte', 'ecartes', 'ecarte couche', 'ecarte poulie', 'poulie vis a vis']],
   ['p-dips', ['dips', 'dip']],
   ['p-pushup-incl', ['pompes inclinees', 'pompe inclinee']],
@@ -63,7 +63,7 @@ const SYN = [
   ['p-legcurl', ['leg curl', 'curl jambes', 'curl ischios', 'ischios machine']],
   ['p-hipthrust', ['hip thrust', 'hip trust', 'pont fessier', 'hipthrust']],
   ['p-calf', ['mollets', 'mollet', 'extensions mollets', 'calf', 'calf raise']],
-  ['p-powerclean', ['power clean', 'epaule', 'epaule jete', 'clean']],
+  ['p-powerclean', ['power clean', 'epaule jete']],
   ['p-kbswing', ['kettlebell swing', 'swing', 'swings', 'kb swing']],
   ['p-inclcurl', ['curl incline', 'curl inclines']],
   ['p-preacher', ['curl pupitre', 'pupitre', 'curl larry scott', 'larry scott', 'preacher']],
@@ -83,7 +83,7 @@ const EQUIP_WORDS = [
 ];
 const GRIP_WORDS = [['neutre', ['prise neutre', 'neutre', 'marteau', 'hammer']], ['supination', ['supination', 'supi', 'prise supination', 'paumes vers moi']], ['pronation', ['pronation', 'prona', 'prise pronation']]];
 const WIDTH_WORDS = [['serree', ['prise serree', 'serree', 'serre', 'close']], ['large', ['prise large', 'large', 'ecartee']]];
-const UNI_WORDS = ['un bras', 'une jambe', 'unilateral', 'unilaterale', 'a un bras'];
+const UNI_WORDS = ['1 bras', '1 jambe', 'unilateral', 'unilaterale', 'a 1 bras'];
 
 const has = (t, w) => new RegExp(`(^|[\\s,.;:!?])${w.replace(/\s+/g, '\\s+')}(?=[\\s,.;:!?]|$)`).test(t);
 function lev(a, b) {
@@ -100,7 +100,7 @@ export function clean(t) {
   return wordsToDigits(norm(t).replace(/[’'`]/g, ' ').replace(/[^a-z0-9.,+\-x×/ ]/g, ' ').replace(/\s+/g, ' ').trim())
     .replace(/\bdop\b/g, 'dev').replace(/\bdeveloppe?s?\b/g, 'developpe').replace(/\bdev\b/g, 'dev')
     .replace(/\bhalt[eè]res?\b/g, 'halteres').replace(/\btraction\b/g, 'tractions')
-    .replace(/\bkilos?\b|\bkgs?\b|\bkilogrammes?\b/g, 'kg').replace(/\brepetitions?\b|\breps?\b|\brep\b/g, 'reps');
+    .replace(/\bkilos?\b|\bkgs?\b|\bkilogrammes?\b/g, 'kg').replace(/(\d+)\s*kg et demie?\b/g, '$1.5 kg').replace(/\brepetitions?\b|\breps?\b|\brep\b/g, 'reps');
 }
 // Trouve l'exercice cité dans un texte. Retourne { exId, score, match } ou null.
 export function matchExercise(db, text) {
@@ -148,72 +148,199 @@ export function parseVariant(text, ex) {
 }
 
 // ---------- Séries ----------
-const FEEL_WORDS = [[10, ['a fond', 'echec', 'max', 'au max', 'plus rien']], [9, ['tres dur', 'tres difficile', 'super dur']], [8, ['dur', 'difficile']], [7, ['correct', 'ok', 'moyen', 'normal']], [6, ['facile', 'tranquille', 'easy']]];
+const FEEL_WORDS = [[10, 'a fond|echec|au max|plus rien'], [9, 'tres durs?|tres dures?|tres difficile|super dur'], [8, 'durs?|dures?|difficile'], [6, 'tres facile|faciles?|tranquille|easy'], [7, 'correcte?s?|ressenti ok|ressenti moyen|ressenti normal|ressenti bon']];
 export const rirToRpe = (r) => (r >= 4 ? 6 : r === 3 ? 7 : r === 2 ? 8 : r === 1 ? 9 : 10);
-export function parseSet(text, bands = []) {
-  const t = clean(text);
+const NUM = '(\\d+(?:\\.\\d+)?)';
+// « 2 reps en réserve », « RIR 2 », « il m'en restait 2 » → jeton « rir2 » (pour ne pas confondre avec les reps faites)
+const maskRir = (t) => t
+  .replace(/\b(?:aucune?|pas de|sans|0)\s*(?:reps\s*)?(?:en |de )?(?:reserves?|rir)\b/g, ' rir0 ')
+  .replace(/\b(\d{1,2})\s*(?:reps\s*)?(?:en|de|dans la|dans le)?\s*(?:reserves?|reservoir|rir)\b/g, ' rir$1 ')
+  .replace(/\b(?:rir|reserve)\s*(?:de\s*|a\s*)?(\d{1,2})\b/g, ' rir$1 ')
+  .replace(/\brest(?:e|ait|aient|ent|er)\s+(\d{1,2})\s*(?:reps)?\b/g, ' rir$1 ');
+// Lit une série et « mange » ce qu'elle comprend : ce qui reste (rest) n'a pas été compris.
+function readSet(seg, bands = []) {
+  let t = ` ${maskRir(seg)} `;
   const out = {};
-  let m = t.match(/(\d+)\s*(?:reps|fois)\b/) || t.match(/\b(?:x|×)\s*(\d+)\b/);
-  if (m) out.reps = Number(m[1]);
-  // Charge : « 40 kg », « lest de 10 », « plus 10 », « aide de 15 », « assiste 15 », « élastique rouge », « poids du corps »
-  if ((m = t.match(/(?:lest(?:e|ee)?|leste de|plus)\s*(?:de\s*)?(\d+(?:\.\d+)?)/))) { out.kg = Number(m[1]); out.sign = 1; }
-  else if ((m = t.match(/(?:aide|assist(?:e|ee|ance)?|moins)\s*(?:de\s*)?(\d+(?:\.\d+)?)/))) { out.kg = -Number(m[1]); out.sign = -1; }
-  else if ((m = t.match(/(\d+(?:\.\d+)?)\s*kg/))) out.kg = Number(m[1]);
-  const band = bands.find((b) => has(t, clean(b.name)) && (has(t, 'elastique') || has(t, 'bande') || true));
-  if (has(t, 'elastique') || has(t, 'bande')) {
-    if (band) { out.kg = -band.kg; out.band = band.name; out.sign = -1; } else out.bandUnknown = true;
+  const eat = (re) => { const m = t.match(re); if (m) t = t.replace(m[0], ' '); return m; };
+  let m;
+  if ((m = eat(/\brir(\d{1,2})\b/))) out.rpe = rirToRpe(Number(m[1]));
+  for (const [v, w] of FEEL_WORDS) if ((m = eat(new RegExp(`\\b(?:${w})\\b`)))) { out.rpe = out.rpe ?? v; break; }
+  if ((m = eat(/\bserie\s*(?:numero\s*)?(\d{1,2})\b(?!\s*(?:reps|fois|kg))/))) out.index = Number(m[1]) - 1;
+  // « 3 séries de 8 », « 3 x 8 », « 3 fois 8 »
+  if ((m = eat(/\b(\d{1,2})\s*(?:series?|x|×)\s*(?:de\s*)?(\d{1,3})\b(?!\s*kg|\.\d)(?:\s*reps)?/) || eat(/\b(\d{1,2})\s*fois\s*(\d{1,3})\b(?!\s*kg|\.\d)(?:\s*reps)?/))) {
+    if (Number(m[1]) > 1) out.count = Number(m[1]);
+    out.reps = Number(m[2]);
   }
-  if (out.kg == null && (has(t, 'poids du corps') || has(t, 'pdc') || has(t, 'sans lest'))) out.kg = 0;
-  if ((m = t.match(/(\d)\s*(?:reps\s*)?(?:en reserve|de reserve|rir|dans le reservoir)/))) out.rpe = rirToRpe(Number(m[1]));
-  else if (/\b(?:aucune|zero|0)\s*(?:reps\s*)?(?:en reserve|rir)/.test(t)) out.rpe = 10;
-  else for (const [v, ws] of FEEL_WORDS) if (ws.some((w) => has(t, w))) { out.rpe = v; break; }
-  // « 3 séries de 8 à 40 kg » (import)
-  if ((m = t.match(/(\d+)\s*(?:series|x|×)\s*(?:de\s*)?(\d+)\b/)) && !/reps/.test(t.slice(0, m.index))) { out.count = Number(m[1]); out.reps = Number(m[2]); }
-  if ((m = t.match(/\bserie\s*(\d+)/))) out.index = Number(m[1]) - 1;
+  // Charges
+  if (/\b(?:elastique|bande)\b/.test(t)) {
+    const b = bands.find((x) => has(t, clean(x.name)));
+    eat(/\b(?:elastique|bande)\b/);
+    if (b) { t = t.replace(new RegExp(`\\b${clean(b.name)}\\b`), ' '); out.kg = -b.kg; out.band = b.name; } else out.bandUnknown = true;
+  } else if ((m = eat(new RegExp(`${NUM}\\s*(?:kg)?\\s*(?:de |d )\\s*(?:aide|assistance)\\b`)) || eat(new RegExp(`\\b(?:aidee?|assist(?:e|ee|ance)|moins)\\s*(?:de |a |avec )?\\s*${NUM}(?:\\s*kg)?`)))) out.kg = -Number(m[1]);
+  else if ((m = eat(new RegExp(`${NUM}\\s*(?:kg)?\\s*(?:de |d )\\s*lest\\b`)) || eat(new RegExp(`\\b(?:lestee?|lest|plus)\\s*(?:de |a |avec )?\\s*${NUM}(?:\\s*kg)?`)))) out.kg = Number(m[1]);
+  else if ((m = eat(new RegExp(`${NUM}\\s*kg\\b`)))) out.kg = Number(m[1]);
+  else if (eat(/\b(?:(?:au )?poids du corps|pdc|sans lest)\b/)) out.kg = 0;
+  if (out.reps == null && (m = eat(/\b(\d{1,3})\s*(?:reps|fois)\b/) || eat(/\b(?:x|×|fois)\s*(\d{1,3})\b/))) out.reps = Number(m[1]);
+  // « 8 reps à 40 » (sans dire kilos)
+  if (out.kg == null && !out.bandUnknown && out.reps != null && (m = eat(new RegExp(`\\ba\\s+${NUM}\\b`)))) out.kg = Number(m[1]);
+  out.rest = t;
   return out;
+}
+// Version simple (import de carnets)
+export function parseSet(text, bands = []) { const r = readSet(clean(text), bands); delete r.rest; return r; }
+const hasSet = (x) => x.reps != null || x.kg != null || x.rpe != null || x.bandUnknown;
+// Plusieurs séries dites à la suite (« 8 reps 40 kg, 7 reps 40 kg ») → une par morceau
+function splitSets(seg) {
+  const t = maskRir(seg);
+  if (/\d\s*(?:series?|x|×)\s*(?:de\s*)?\d/.test(t)) return [t];
+  const at = (re) => [...t.matchAll(re)].map((m) => m.index);
+  const reps = at(/\b\d{1,3}\s*reps\b/g), kgs = at(/\b\d+(?:\.\d+)?\s*kg\b/g);
+  if (reps.length < 2) return [t];
+  const cuts = kgs.length > 1 && kgs[0] < reps[0] ? kgs : reps;
+  return cuts.map((c, i) => t.slice(i ? c : 0, cuts[i + 1] ?? t.length));
+}
+
+// ---------- Où sont les exercices dans la phrase ? ----------
+const SOFT = new Set(['incline', 'couche', 'marteau', 'hammer', 'militaire', 'laterale', 'laterales', 'presse', 'roue', 'arnold']);
+function findExercises(db, t) {
+  const c = [];
+  const scan = (w, exId) => {
+    if (w.length < 2) return;
+    for (const m of t.matchAll(new RegExp(`(^|[\\s,.;:!?|/])(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}s?)(?=[\\s,.;:!?|/]|$)`, 'g'))) c.push({ exId, start: m.index + m[1].length, end: m.index + m[0].length, w });
+  };
+  for (const e of X.allExercises(db)) scan(clean(e.name), e.id);
+  for (const [id, ws] of SYN) for (const w of ws) scan(clean(w), id);
+  c.sort((a, b) => (b.end - b.start) - (a.end - a.start));
+  const keep = [];
+  for (const x of c) if (!keep.some((k) => x.start < k.end && k.start < x.end)) keep.push(x);
+  // un mot « faible » collé à un vrai nom d'exo le précise (« rowing incliné »), ce n'est pas un 2e exo
+  return keep.filter((x) => !(SOFT.has(x.w) && keep.some((k) => k !== x && !SOFT.has(k.w) && Math.min(Math.abs(k.start - x.end), Math.abs(x.start - k.end)) < 14))).sort((a, b) => a.start - b.start);
+}
+const VARIANT_WORDS = [...EQUIP_WORDS, ...GRIP_WORDS, ...WIDTH_WORDS].flatMap(([, ws]) => ws).concat(UNI_WORDS, ['prise', 'machine', 'debout', 'assis', 'assise', 'allonge']);
+const FILLER = /\b(?:ok|okay|euh|heu|bah|ben|alors|voila|donc|du coup|et|ou|en|de|des|du|la|le|les|l|d|a|au|aux|avec|pour|sur|je|j|ai|on|a fait|fait|faire|fais|fini|finie|terminee?|c|est|etait|ca|mon|ma|mes|m|il|y|reste|restait|encore|serie|series|reps|kg|ressenti|charge|poids|exercice|exo|muscu|bon|bonne|puis|ensuite|1|s il te plait|merci|premiere|deuxieme)\b/g;
+function leftover(t) {
+  let r = ` ${t} `;
+  for (const w of [...VARIANT_WORDS, ...X.MACHINE_BRANDS.map(clean)].sort((a, b) => b.length - a.length)) r = r.replace(new RegExp(`(^|[\\s,.;:!?|])${w}(?=[\\s,.;:!?|]|$)`, 'g'), '$1 ');
+  r = r.replace(FILLER, ' ').replace(/[,.;:!?|/+\-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return r.length >= 3 || /\d/.test(r) ? r : '';
 }
 
 // ---------- Commandes ----------
-const CMD = /\b(ajouteserie|serie|ajoute|ajouter|rajoute|superset|note|valide|valider|meme chose|pareil|idem|termine|terminer|fin de seance|annule|annuler|passe|on passe)\b/g;
-export function parseCommands(db, text, bands = []) {
+const FINISH = /\b(?:termine[rsz]?|finis?|fini|arrete[rz]?)\s+(?:la |ma |cette )?seance\b|\bfin de (?:la |ma )?seance\b|\bseance (?:terminee?|finie?)\b/g;
+const CUT = /\b(?:zfin|zaddset|serie\s*\d|ajoute[rz]?|rajoute[rz]?|superset|valide[rz]?|meme chose|pareil|idem|annule[rz]?|on passe|passe[rz]?)\b/g;
+const ORD = { premiere: 1, deuxieme: 2, seconde: 2, troisieme: 3, quatrieme: 4, cinquieme: 5, sixieme: 6 };
+/*
+ * L'ordre des mots est libre : « tractions pronation, série 1, 8 reps » = « série 1, 8 reps, tractions pronation ».
+ * opts.empty : la séance n'a encore aucun exercice.
+ * Retourne { actions, unknown } ; unknown = TOUT ce qui n'a pas été utilisé (rien n'est ignoré en silence).
+ */
+export function parseCommands(db, text, bands = [], opts = {}) {
   const raw = String(text || '').trim();
   if (!raw) return { actions: [], unknown: [] };
   // « note : … » garde le texte d'origine (accents, majuscules)
-  const noteAt = raw.search(/\bnote\s*[:,-]?\s/i);
-  const noteTxt = noteAt >= 0 ? raw.slice(noteAt).replace(/^note\s*[:,-]?\s*/i, '').trim() : null;
-  const head = noteAt >= 0 ? raw.slice(0, noteAt) : raw;
-  const t = clean(head).replace(/\b(ajoute|ajouter|rajoute)\s+(?:1\s+|une\s+|encore\s+1\s+)?series?\b/g, 'ajouteserie')
-    .replace(/\b(puis|ensuite|et apres|apres ca|alors)\b/g, ' ').replace(/\s+/g, ' ');
-  const cuts = [...t.matchAll(CMD)].map((m) => m.index);
-  const segs = [];
-  if (!cuts.length || cuts[0] > 0) segs.push(t.slice(0, cuts[0] ?? t.length));
-  cuts.forEach((c, i) => segs.push(t.slice(c, cuts[i + 1] ?? t.length)));
-  const actions = [], unknown = [];
-  for (let seg of segs.map((x) => x.replace(/^[\s,.;]+|[\s,.;]+$/g, '')).filter(Boolean)) {
-    if (/^(termine|terminer|fin de seance)/.test(seg)) { actions.push({ type: 'finish' }); continue; }
-    if (/^(annule|annuler)/.test(seg)) { actions.push({ type: 'undo' }); continue; }
-    if (/^(valide|valider)/.test(seg)) { actions.push({ type: 'validate' }); continue; }
-    if (/^(meme chose|pareil|idem)/.test(seg)) { actions.push({ type: 'same', ...pickSet(parseSet(seg, bands)) }); continue; }
-    if (/^ajouteserie/.test(seg)) { actions.push({ type: 'addSet' }); continue; }
-    if (/^(ajoute|ajouter|rajoute|passe|on passe|superset)/.test(seg)) {
-      const kind = /^superset/.test(seg) ? 'superset' : /^(passe|on passe)/.test(seg) ? 'goto' : 'addEx';
-      const body = seg.replace(/^(ajoute|ajouter|rajoute|on passe|passe|superset)\s*(avec|aux|au|a la|a l|a|les|le|la|l|du|des|de)?\s*/, '');
-      const m = matchExercise(db, body);
-      if (!m) { unknown.push(seg); continue; }
-      const ex = X.getEx(db, m.exId);
-      const pv = parseVariant(body.replace(m.match, ' '), ex);
-      // « curl marteau » = curl haltères prise neutre
-      if (m.exId === 'p-curl' && /marteau|hammer/.test(body)) { pv.v.grip = 'neutre'; pv.v.equip = pv.v.equip || 'haltere'; }
-      actions.push({ type: kind, exId: m.exId, variant: pv.v, notes: pv.notes, guess: m.score < 1 });
-      continue;
+  const nm = raw.match(/(^|[\s,.;:!?])note\s*(?::|,|-|que\b)?\s+(?=\S)/i);
+  const noteTxt = nm ? raw.slice(nm.index + nm[0].length).trim() : null;
+  const head = nm ? raw.slice(0, nm.index) : raw;
+  const t = clean(head.replace(/\n/g, ' , '))
+    .replace(/\b(\d{1,2})(?:ere|er|eme|e)\s+serie\b/g, 'serie $1')
+    .replace(/\b(premiere|deuxieme|seconde|troisieme|quatrieme|cinquieme|sixieme)\s+serie\b/g, (m, a) => `serie ${ORD[a]}`)
+    .replace(/\bserie\s+(\d{1,2})[.,]\s*(?=\d)/g, 'serie $1 , ')
+    .replace(FINISH, ' zfin ')
+    .replace(/\b(?:r?ajoute[rz]?)\s+(?:(?:1|encore 1|1 autre)\s+)?serie\b(?!\s*(?:de\s*)?\d)/g, ' zaddset ')
+    .replace(/\b(?:puis|ensuite|et apres|apres ca)\b/g, ' | ').replace(/\s+/g, ' ');
+  const found = findExercises(db, t);
+  const inEx = (i) => found.some((x) => i > x.start && i < x.end);
+  const cuts = [...new Set([0, ...[...t.matchAll(CUT)].map((m) => m.index).filter((i) => !inEx(i)), ...[...t.matchAll(/\|/g)].map((m) => m.index), ...found.map((x) => x.start)])].sort((a, b) => a - b);
+  const ev = [], unknown = [];
+  let verb = null; // « ajoute », « passe à », « superset » en attente de son exercice
+  let verbTxt = '';
+  const addSets = (txt) => {
+    let kg = null, band = null, rest = '';
+    for (const part of splitSets(txt)) {
+      const r = readSet(part, bands);
+      rest += ' ' + r.rest;
+      if (!hasSet(r)) continue;
+      if (r.kg != null) { kg = r.kg; band = r.band; } else if (kg != null && r.reps != null) { r.kg = kg; if (band) r.band = band; }
+      ev.push({ type: 'set', ...pickSet(r) });
     }
-    const st = parseSet(seg, bands);
-    if (st.reps != null || st.kg != null || st.rpe != null) { actions.push({ type: 'set', ...pickSet(st) }); continue; }
-    if (/^serie\s*\d*$/.test(seg)) continue;
-    unknown.push(seg);
+    return rest;
+  };
+  cuts.forEach((c, i) => {
+    let seg = t.slice(c, cuts[i + 1] ?? t.length).replace(/^[\s,.;:!?|]+|[\s,.;:!?|]+$/g, '');
+    if (!seg) return;
+    const x = found.find((f) => f.start === c);
+    if (x) {
+      const ex = X.getEx(db, x.exId);
+      const vt = `${verbTxt} ${seg}`;
+      const pv = parseVariant(vt.replace(/hammer strength/g, 'hammerstrength'), ex);
+      if (/hammer strength/.test(vt) && X.MACHINE_EQUIPS.includes(pv.v.equip || ex.equip)) pv.v.machine = 'Hammer Strength';
+      if (x.exId === 'p-curl' && /marteau|hammer/.test(seg)) { pv.v.grip = 'neutre'; pv.v.equip = pv.v.equip || 'haltere'; }
+      ev.push({ type: verb || 'use', exId: x.exId, variant: pv.v, notes: ex.equips.length === 1 ? pv.notes.filter((n) => !/n’existe pas/.test(n)) : pv.notes, verb: !!verb });
+      verb = null; verbTxt = '';
+      const lo = leftover(addSets(t.slice(x.end, cuts[i + 1] ?? t.length)));
+      if (lo) unknown.push(lo);
+      return;
+    }
+    if (/^zfin/.test(seg)) { ev.push({ type: 'finish' }); seg = seg.replace(/^zfin/, ''); }
+    else if (/^annule/.test(seg)) { ev.push({ type: 'undo' }); seg = seg.replace(/^annule[rz]?/, ''); }
+    else if (/^zaddset/.test(seg)) { ev.push({ type: 'addSet' }); seg = seg.replace(/^zaddset/, ''); }
+    else if (/^valide/.test(seg)) { ev.push({ type: 'validate' }); seg = seg.replace(/^valide[rz]?/, ''); }
+    else if (/^(?:meme chose|pareil|idem)/.test(seg)) {
+      const r = readSet(seg.replace(/^(?:meme chose|pareil|idem)/, ''), bands);
+      ev.push({ type: 'same', ...pickSet(r) }); seg = r.rest;
+    } else {
+      const vm = seg.match(/^(r?ajoute[rz]?|on passe|passe[rz]?|superset)\b/);
+      if (vm) { verb = /^superset/.test(vm[1]) ? 'superset' : /passe/.test(vm[1]) ? 'goto' : 'addEx'; seg = seg.slice(vm[0].length); }
+      // nom d'exo mal dicté ? on compare ce qui reste une fois la série lue
+      const r = readSet(splitSets(seg)[0], bands);
+      const lo = leftover(r.rest);
+      const g = lo.length >= 5 ? fuzzyExercise(db, lo) : null;
+      if (g) {
+        const pv = parseVariant(seg, X.getEx(db, g.exId));
+        ev.push({ type: verb || 'use', exId: g.exId, variant: pv.v, notes: pv.notes, guess: true, verb: !!verb });
+        verb = null; verbTxt = '';
+        const lo2 = leftover(addSets(seg).replace(g.match, ' '));
+        if (lo2 && lo2 !== lo) unknown.push(lo2);
+        return;
+      }
+      const next = found.find((f) => f.start > c);
+      // « ajoute 5 kg » sans exercice : trop ambigu, on ne devine pas
+      if (verb && !next && r.reps == null) { unknown.push(`${vm ? vm[0] : ''} ${seg}`.trim()); verb = null; return; }
+      if (verb) verbTxt = seg;
+      seg = addSets(seg);
+    }
+    const lo = leftover(seg);
+    if (lo) unknown.push(lo);
+  });
+  // Séries dites AVANT le nom de l'exercice : elles lui appartiennent
+  const xi = ev.findIndex((e) => e.exId);
+  if (xi > 0) {
+    const before = ev.slice(0, xi).findIndex((e) => e.type === 'set');
+    const after = ev.slice(xi + 1);
+    const nx = after.findIndex((e) => e.exId);
+    const ownSets = (nx < 0 ? after : after.slice(0, nx)).some((e) => e.type === 'set' || e.type === 'same');
+    const e = ev[xi];
+    if (before >= 0 && (opts.empty || (!ownSets && !e.verb))) { ev.splice(xi, 1); ev.splice(before, 0, e); }
   }
-  if (noteTxt) actions.push({ type: 'note', text: noteTxt.slice(0, 300) });
-  return { actions, unknown };
+  for (const e of ev) delete e.verb;
+  if (noteTxt) ev.push({ type: 'note', text: noteTxt.slice(0, 300) });
+  return { actions: ev, unknown };
+}
+function fuzzyExercise(db, t) {
+  const words = t.split(' ');
+  let best = null;
+  const cands = [...SYN.flatMap(([id, ws]) => ws.map((w) => [id, clean(w)])), ...X.allExercises(db).map((e) => [e.id, clean(e.name)])];
+  for (const [id, w] of cands) {
+    if (w.length < 5) continue;
+    const n = w.split(' ').length;
+    for (let i = 0; i + n <= words.length; i++) {
+      const g = words.slice(i, i + n).join(' ');
+      if (g.length < 5) continue;
+      const sc = 1 - lev(g, w) / Math.max(g.length, w.length);
+      if (sc >= 0.78 && (!best || sc > best.score)) best = { exId: id, score: sc, match: g };
+    }
+  }
+  return best;
 }
 const pickSet = (s) => Object.fromEntries(Object.entries(s).filter(([k, v]) => v != null && ['reps', 'kg', 'rpe', 'band', 'index', 'bandUnknown', 'count'].includes(k)));
 

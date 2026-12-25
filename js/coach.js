@@ -2,6 +2,7 @@
 // via ton relais Cloudflare (la clé API reste cachée dans le relais). Le prénom n'est jamais envoyé.
 import { h, todayISO, daysBetween, fmt } from './util.js';
 import * as L from './logic.js';
+import * as N from './nutri.js';
 
 const RULES = `Tu analyses les données d'entraînement de deux potes étudiants (musculation + sprint). Règles :
 - Appuie-toi UNIQUEMENT sur les données fournies ; cite des chiffres précis (charges, reps, chronos, dates).
@@ -46,6 +47,8 @@ export function buildContext(db, pid, extra = null) {
     if (sl != null) out.push(`Tendance 90 j : ${fmt(sl, 2)} kg/semaine.`);
     out.push('Pesées récentes : ' + recentW.slice(-15).map((w) => `${w.date.slice(5)} ${fmt(w.kg)}${w.fasted === false ? ' (après repas)' : ''}${w.toilet === false ? ' (avant toilettes)' : ''}`).join(' ; '));
   }
+  const fw = N.week(db, pid, today);
+  if (fw.days >= 3) out.push(`\n## Alimentation (principes cochés, ${fw.days} jours remplis sur 7 ; les jours vides ne veulent rien dire)\n${fw.daily.map((x) => `${x.title} : ${x.n}/${x.days} j`).join(' ; ')} ; ${fw.weekly.map((x) => `${x.title} : ${x.n} fois`).join(' ; ')}. Ne parle pas de calories ni de restriction sauf si on te le demande.`);
   const ms = db.measures.filter((m) => m.pid === pid).sort((x, y) => x.date.localeCompare(y.date));
   if (ms.length) {
     out.push('\n## Mensurations (cm)');
