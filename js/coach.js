@@ -109,13 +109,13 @@ export function buildContext(db, pid, extra = null) {
 // « Curl pupitre (Haltères · un bras) — charge par haltère »
 function exLabel(db, it) {
   const ex = L.getEx(db, it.exId), v = L.itemVariant(db, it);
-  const load = v.equip === 'haltere' ? 'kg par haltère' : v.equip === 'lest' || v.equip === 'pdc' ? 'kg de lest ajouté au poids du corps' : v.equip === 'assiste' ? 'kg d’assistance (moins = plus dur)' : v.uni ? 'kg par côté' : 'charge totale';
+  const load = v.equip === 'haltere' ? 'kg par haltère' : L.isBW(v) ? 'kg ajoutés au poids du corps : positif = lest, négatif = aide d’un élastique ou d’une machine (−15 = 15 kg d’aide), 0 = poids du corps seul' : v.uni ? 'kg par côté' : 'charge totale';
   return `${ex.name} (${L.variantLabel(ex, v)} ; ${load})`;
 }
 const descWorkout = (db, w) => (w.readiness ? `Forme du jour : ${L.formLabel(w.readiness)}\n` : 'Forme du jour : non renseignée\n') + w.items.map((it) => {
-  return `- ${exLabel(db, it)}${it.group ? ' (en superset avec l’exo voisin)' : ''} : ` + it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)} kg × ${s.reps}${s.rpe ? ` (${FEEL_TXT[s.rpe] || 'RPE ' + s.rpe})` : ''}`).join(', ') + (it.note ? `\n  Note de l’utilisateur : ${it.note}` : '');
+  return `- ${exLabel(db, it)}${it.group ? ' (en superset avec l’exo voisin)' : ''} : ` + it.sets.filter((s) => s.done).map((s) => `${fmt(s.kg || 0, 2)} kg${s.band ? ` (élastique ${s.band})` : ''} × ${s.reps}${s.rpe ? ` (${FEEL_TXT[s.rpe] || 'RPE ' + s.rpe})` : ''}`).join(', ') + (it.note ? `\n  Note de l’utilisateur : ${it.note}` : '');
 }).join('\n') + (w.notes ? `\nNote de séance : ${w.notes}` : '');
-const FEEL_TXT = { 6: 'facile', 7: 'correct', 8: 'dur', 9: 'très dur', 10: 'à fond' };
+const FEEL_TXT = { 6: 'facile, 4+ reps en réserve', 7: 'correct, 3 en réserve', 8: 'dur, 2 en réserve', 9: 'très dur, 1 en réserve', 10: 'à fond, 0 en réserve' };
 
 // Séance précédente la plus comparable (le plus d'exercices en commun).
 export function previousComparable(db, w) {
@@ -167,10 +167,13 @@ export function parseDebrief(text, db, w) {
       if (!item || !Array.isArray(it.sets)) continue;
       const ex = L.getEx(db, item.exId);
       const top = Math.max(...item.sets.map((s) => s.kg || 0));
+      const bwV = L.isBW(L.itemVariant(db, item));
       const v = L.itemVariant(db, item);
       const inc = L.incFor(ex, v.equip) || 2.5;
       const sets = it.sets.slice(0, 10).map((s) => ({ kg: L.roundKg(Number(s?.kg)), reps: Math.round(Number(s?.reps)) }))
-        .filter((s) => Number.isFinite(s.kg) && s.kg >= 0 && s.kg <= top * 1.2 + 2 * inc && s.kg >= top * 0.7 - inc && s.reps >= 1 && s.reps <= 50);
+        .filter((s) => Number.isFinite(s.kg) && s.reps >= 1 && s.reps <= 50 && (bwV
+          ? s.kg >= top - 4 * inc - 10 && s.kg <= top + 4 * inc // poids du corps : + lest / − aide
+          : s.kg >= 0 && s.kg <= top * 1.2 + 2 * inc && s.kg >= top * 0.7 - inc));
       if (sets.length !== it.sets.length || !sets.length) continue;
       plans.push({ exId: item.exId, vk: L.vkey(v), sets, note: String(it.note || '').slice(0, 300) });
     }
@@ -184,13 +187,16 @@ export function buildPrompt(ctx, q, tone) {
 
 // Via le relais (recommandé) : { proxy, code }. Ou en direct avec une clé : { key }.
 export async function ask({ proxy, code, key, model, ctx, q, signal, tone }) {
+  return raw({ proxy, code, key, model, signal, system: systemFor(tone), content: `Voici mes données d'entraînement :\n\n${ctx}\n\nQuestion : ${q}` });
+}
+// Appel brut (texte ou texte + images) : utilisé par le mode vocal et l'import de séances
+export async function raw({ proxy, code, key, model, system, content, max_tokens = 1600, task, signal }) {
   const headers = proxy
     ? { 'content-type': 'application/json', 'x-access-code': code }
     : { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
   const r = await fetch(proxy || 'https://api.anthropic.com/v1/messages', {
     method: 'POST', signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', headers,
-    body: JSON.stringify({ model, max_tokens: 1600, system: systemFor(tone),
-      messages: [{ role: 'user', content: `Voici mes données d'entraînement :\n\n${ctx}\n\nQuestion : ${q}` }] }),
+    body: JSON.stringify({ model, max_tokens, system, ...(task && proxy ? { task } : {}), messages: [{ role: 'user', content }] }),
   });
   if (!r.ok) {
     let msg = '';
@@ -199,6 +205,8 @@ export async function ask({ proxy, code, key, model, ctx, q, signal, tone }) {
     if (r.status === 403) throw new Error('Le relais refuse ce site : vérifie ALLOWED_ORIGIN dans Cloudflare.');
     if (r.status === 429) throw new Error('Trop de requêtes, réessaie dans un instant.');
     if (r.status === 404) throw new Error('Modèle introuvable : vérifie le nom du modèle dans les réglages du coach.');
+    if (r.status === 400 && /Contenu non accepté/.test(msg)) throw new Error('Le relais refuse les photos : mets à jour le code du worker (v1.8).');
+    if (r.status === 413) throw new Error('Trop volumineux : essaie avec moins de texte ou une seule photo.');
     throw new Error(`Erreur ${r.status}${msg ? ' : ' + msg.slice(0, 200) : ''}`);
   }
   const j = await r.json();
@@ -225,3 +233,22 @@ export function renderMarkdown(md) {
   }
   return h('div', { class: 'md' }, out);
 }
+
+// ---------- Import de carnet : consigne de transcription (jamais d'invention) ----------
+export const IMPORT_SYSTEM = (year) => `Tu transcris des carnets de musculation (texte, notes de téléphone, photos de carnets manuscrits ou captures d'écran).
+Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de la forme :
+{"sessions":[{"date":"AAAA-MM-JJ" ou null,"name":"titre ou \"\"","items":[{"name":"nom de l'exercice tel qu'écrit","sets":[{"kg":nombre ou null,"reps":entier ou null,"rir":entier ou null,"doute":true|false}],"note":"texte ou \"\""}]}],"remarques":"ce qui est illisible ou ambigu, ou \"\""}
+Règles strictes :
+- Transcris seulement ce qui est écrit. N'invente JAMAIS une valeur, une série, un exercice ou une date. Ne complète pas les trous.
+- Si une valeur est illisible ou ambiguë : mets null et "doute": true.
+- « 3x8 60 » ou « 3 séries de 8 à 60 kg » = 3 séries de 8 reps à 60 kg. « 8/7/6 » = 3 séries.
+- Poids du corps : kg = 0. Lest : kg positif (« +10 » = 10). Aide (élastique, machine assistée) : kg négatif (−15).
+- Date sans année : année ${year}. Format jour/mois (France).
+- Une séance par date ou par titre de séance. Ne fusionne pas deux séances.`;
+export const VOICE_SYSTEM = `Tu convertis une phrase dite à voix haute pendant une séance de musculation en actions JSON pour une appli.
+Réponds UNIQUEMENT avec {"actions":[...],"incompris":"..."}. Actions possibles :
+{"type":"set","index":entier (0 = série 1) ou absent,"reps":entier,"kg":nombre (poids du corps : + lest / − aide, 0 = sans charge),"rpe":6|7|8|9|10 (6 = facile/4+ en réserve, 7 = 3, 8 = 2, 9 = 1, 10 = 0)}
+{"type":"same"} (même chose que la série précédente) · {"type":"validate"} · {"type":"addSet"}
+{"type":"addEx"|"goto"|"superset","exId":"identifiant EXACT de la liste fournie","variant":{"equip":"...","grip":"pronation|supination|neutre","width":"serree|normale|large","uni":true}}
+{"type":"note","text":"..."} · {"type":"finish"}
+N'invente rien : si tu ne comprends pas, mets-le dans "incompris". N'utilise que des exId de la liste.`;

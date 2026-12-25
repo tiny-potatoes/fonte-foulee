@@ -74,6 +74,9 @@ const ICONS = {
   link: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
   chart: ['M4 20V10M10 20V4M16 20v-7M22 20H2'],
   medal: [circ(12, 15, 5), 'M8.5 11 6 3h4l2 5 2-5h4l-2.5 8'],
+  mic: ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z', 'M5 11a7 7 0 0 0 14 0', 'M12 18v3', 'M8.5 21h7'],
+  camera: ['M4 8h3l2-2.5h6L17 8h3v11H4Z', circ(12, 13, 3.5)],
+  file: ['M6 3h8l4 4v14H6Z', 'M14 3v4h4'],
 };
 export function icon(name, size = 22) {
   return h('svg:svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
@@ -127,12 +130,14 @@ export const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, 
 
 // ---------- Toast & téléchargements ----------
 let toastEl = null, toastT = 0;
-export function toast(msg, kind = '') {
+// action : { label, fn } → bouton dans le toast (ex. « Annuler »), affiché plus longtemps
+export function toast(msg, kind = '', action = null) {
   if (!toastEl) { toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' }); document.body.append(toastEl); }
-  toastEl.className = 'toast show ' + kind;
-  toastEl.replaceChildren(...(kind === 'pr' ? [icon('trophy', 18)] : []), h('span', {}, msg));
+  toastEl.className = 'toast show ' + kind + (action ? ' has-action' : '');
+  toastEl.replaceChildren(...(kind === 'pr' ? [icon('trophy', 18)] : []), h('span', {}, msg),
+    ...(action ? [h('button', { class: 'toast-btn', type: 'button', onclick: () => { toastEl.classList.remove('show'); action.fn(); } }, action.label)] : []));
   clearTimeout(toastT);
-  toastT = setTimeout(() => toastEl.classList.remove('show'), 2800);
+  toastT = setTimeout(() => toastEl.classList.remove('show'), action ? 5000 : 2800);
 }
 export function download(name, text, mime) {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));

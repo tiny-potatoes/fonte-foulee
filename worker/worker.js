@@ -15,8 +15,30 @@
 
 const MODELS = ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'];
 const MAX_BODY = 60000;          // question au Big (octets)
+const MAX_BODY_IMG = 4_500_000;  // import d'une séance en photo (images compressées par l'appli)
 const MAX_BACKUP = 4_000_000;    // sauvegarde (octets)
 const MAX_TOKENS = 1600;
+const MAX_TOKENS_IMPORT = 4000;  // transcription d'un carnet (plusieurs séances)
+// Messages acceptés : texte, et images JPEG / PNG / WebP (3 max). Tout le reste est refusé.
+function cleanMessages(list) {
+  let imgs = 0;
+  const out = [];
+  for (const m of list.slice(0, 4)) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant')) return null;
+    if (typeof m.content === 'string') { out.push({ role: m.role, content: m.content.slice(0, 60000) }); continue; }
+    if (!Array.isArray(m.content)) return null;
+    const parts = [];
+    for (const c of m.content.slice(0, 6)) {
+      if (c?.type === 'text' && typeof c.text === 'string') parts.push({ type: 'text', text: c.text.slice(0, 60000) });
+      else if (c?.type === 'image' && c.source?.type === 'base64' && ['image/jpeg', 'image/png', 'image/webp'].includes(c.source.media_type)
+        && typeof c.source.data === 'string' && /^[A-Za-z0-9+/=]+$/.test(c.source.data) && ++imgs <= 3 && m.role === 'user') {
+        parts.push({ type: 'image', source: { type: 'base64', media_type: c.source.media_type, data: c.source.data } });
+      } else return null;
+    }
+    out.push({ role: m.role, content: parts });
+  }
+  return out.length ? out : null;
+}
 
 function safeEqual(a, b) {
   const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
@@ -79,6 +101,7 @@ const MSG = {
   bilan: { title: '📊 Ton bilan de la semaine est prêt', body: 'Muscles travaillés, séries, rangs gagnés : touche pour voir.', go: 'bilan' },
   peser: { title: '⚖️ Jour de pesée', body: 'Poids + tour de taille, le matin à jeun.', go: 'peser' },
   test: { title: '🔔 Ça marche !', body: 'Les notifications de Fonte & Foulée sont actives.', go: '' },
+  test1: { title: '⏱️ Test dans 1 minute : réussi', body: 'Le relais envoie bien les rappels programmés. Tes pesées arriveront à l’heure.', go: '' },
 };
 const validTime = (t) => (typeof t === 'string' && /^\d{2}:\d{2}$/.test(t) ? t : null);
 function cleanSub(b, owner) {
@@ -101,7 +124,10 @@ function localNow(tz, now) {
   return [['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday), Number(parts.hour) * 60 + Number(parts.minute)];
 }
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
-const inWindow = (cur, t) => cur >= toMin(t) && cur < toMin(t) + 15; // le cron passe toutes les 15 min
+// Fenêtre de 15 min : avec un cron toutes les minutes, le rappel part à la minute près ;
+// si un passage saute (ou si le cron est encore réglé sur 15 min), il est rattrapé. Pas de doublon : voir « sent: ».
+const inWindow = (cur, t) => cur >= toMin(t) && cur < toMin(t) + 15;
+const localDate = (tz, now) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 export function dueMessages(sub, now = new Date()) {
   const [wd, cur] = localNow(sub.tz, now);
   const out = [];
@@ -115,18 +141,41 @@ async function sha256(s) {
 }
 
 export default {
-  // Cron Trigger (toutes les 15 min) : envoie les notifications prévues à cette heure-ci.
+  // Cron Trigger (toutes les minutes, « * * * * * ») : envoie les notifications prévues à cette heure-ci.
+  // Chaque rappel envoyé est noté (clé « sent: », effacée seule après 2 jours) : un seul envoi par rappel et par jour.
   async scheduled(event, env, ctx) {
     if (!env.SYNC) return;
     const subs = (await env.SYNC.get('push:subs', 'json')) || [];
     const now = new Date(event.scheduledTime || Date.now());
     const gone = new Set();
     for (const s of subs) {
-      for (const k of dueMessages(s, now)) {
-        try { const st = await sendPush(env, s, MSG[k]); if (st === 404 || st === 410) gone.add(s.endpoint); } catch { /* on réessaiera */ }
+      const due = dueMessages(s, now);
+      if (!due.length) continue;
+      const id = (await sha256(s.endpoint)).slice(0, 24);
+      const day = localDate(s.tz, now);
+      for (const k of due) {
+        const key = `sent:${id}:${k}:${day}`;
+        if (await env.SYNC.get(key)) continue;
+        try {
+          const st = await sendPush(env, s, MSG[k]);
+          if (st === 404 || st === 410) gone.add(s.endpoint);
+          else if (st >= 200 && st < 300) await env.SYNC.put(key, '1', { expirationTtl: 172800 });
+        } catch { /* on réessaiera à la prochaine minute */ }
       }
     }
     if (gone.size) await env.SYNC.put('push:subs', JSON.stringify(subs.filter((x) => !gone.has(x.endpoint))));
+    // Tests « dans 1 minute » demandés depuis l'appli (Outils développeur)
+    const tests = (await env.SYNC.get('push:tests', 'json')) || [];
+    if (tests.length) {
+      const due = tests.filter((x) => x.at <= now.getTime() + 5000);
+      for (const t of due) {
+        const s = subs.find((x) => x.endpoint === t.endpoint && x.owner === t.owner);
+        if (s) { try { await sendPush(env, s, MSG.test1); } catch { /* tant pis */ } }
+      }
+      if (due.length) await env.SYNC.put('push:tests', JSON.stringify(tests.filter((x) => !due.includes(x))));
+    }
+    // Heure du dernier passage (au plus une écriture par heure, pour rester dans le gratuit)
+    if (now.getUTCMinutes() === 0 || !(await env.SYNC.get('cron:last'))) await env.SYNC.put('cron:last', String(now.getTime()), { expirationTtl: 30 * 86400 });
   },
   async fetch(req, env) {
     const allowed = (env.ALLOWED_ORIGIN || '').replace(/\/$/, '');
@@ -169,9 +218,21 @@ export default {
         await env.SYNC.put('push:subs', JSON.stringify(subs.filter((x) => !(x.endpoint === b.endpoint && x.owner === owner))));
         return reply(200, { ok: true });
       }
+      if (path === '/push/status' && req.method === 'POST') {
+        const s = subs.find((x) => x.endpoint === b.endpoint && x.owner === owner);
+        const last = Number(await env.SYNC.get('cron:last')) || null;
+        return reply(200, { known: !!s, devices: subs.filter((x) => x.owner === owner).length, lastCron: last,
+          schedule: s ? { tz: s.tz, weigh: s.weigh, weekly: s.weekly } : null });
+      }
       if (path === '/push/test' && req.method === 'POST') {
         const s = subs.find((x) => x.endpoint === b.endpoint && x.owner === owner);
         if (!s) return reply(404, { error: { message: 'Abonnement introuvable : réactive les notifications' } });
+        if (b.delay === 60) { // test « dans 1 minute » : envoyé par le cron (vérifie toute la chaîne)
+          const tests = ((await env.SYNC.get('push:tests', 'json')) || []).filter((x) => x.endpoint !== s.endpoint && x.at > Date.now() - 6e5).slice(-20);
+          tests.push({ endpoint: s.endpoint, owner, at: Date.now() + 60000 });
+          await env.SYNC.put('push:tests', JSON.stringify(tests));
+          return reply(200, { ok: true, at: Date.now() + 60000 });
+        }
         const st = await sendPush(env, s, MSG.test);
         return st < 300 ? reply(200, { ok: true }) : reply(502, { error: { message: `Service de notification : ${st}` } });
       }
@@ -202,16 +263,21 @@ export default {
     // ---------- Question au Big ----------
     if (req.method !== 'POST' || path !== '/') return reply(405, { error: { message: 'Méthode non autorisée' } });
     const raw = await req.text();
-    if (raw.length > MAX_BODY) return reply(413, { error: { message: 'Requête trop longue' } });
+    if (raw.length > MAX_BODY_IMG) return reply(413, { error: { message: 'Requête trop longue' } });
     let body;
     try { body = JSON.parse(raw); } catch { return reply(400, { error: { message: 'JSON invalide' } }); }
     if (!Array.isArray(body.messages) || !body.messages.length) return reply(400, { error: { message: 'Message manquant' } });
+    const messages = cleanMessages(body.messages);
+    if (!messages) return reply(400, { error: { message: 'Contenu non accepté' } });
+    const hasImg = messages.some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === 'image'));
+    if (!hasImg && raw.length > MAX_BODY) return reply(413, { error: { message: 'Requête trop longue' } });
+    const cap = body.task === 'import' ? MAX_TOKENS_IMPORT : MAX_TOKENS;
 
     const payload = {
       model: MODELS.includes(body.model) ? body.model : MODELS[0],
-      max_tokens: Math.min(MAX_TOKENS, Number(body.max_tokens) || MAX_TOKENS),
+      max_tokens: Math.min(cap, Number(body.max_tokens) || MAX_TOKENS),
       system: typeof body.system === 'string' ? body.system.slice(0, 4000) : undefined,
-      messages: body.messages.slice(0, 4),
+      messages,
     };
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',

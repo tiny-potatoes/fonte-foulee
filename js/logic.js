@@ -200,7 +200,7 @@ export function funStats(db, pid, bw = 75) {
   for (const w of db.workouts) {
     if (w.pid !== pid) continue;
     sessions++;
-    for (const it of w.items) for (const s of it.sets) if (s.done) { sets++; reps += s.reps || 0; tonnage += (s.kg || 0) * (s.reps || 0); }
+    for (const it of w.items) for (const s of it.sets) if (s.done) { sets++; reps += s.reps || 0; tonnage += Math.max(0, s.kg || 0) * (s.reps || 0); }
     const min = w.end && w.end > w.start ? Math.min(240, (w.end - w.start) / 60000) : 60;
     muscuMin += min;
     kcal += 5 * bw * (min / 60);

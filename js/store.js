@@ -12,7 +12,8 @@ export const defaultDb = () => ({
   workouts: [], activeWorkout: null, sprints: [], coachLog: [], bigPlans: [], debriefs: [],
   meta: { updatedAt: 0, syncedAt: 0 },
   settings: { rest: 90, aiKey: '', accessCode: '', aiModel: 'claude-sonnet-5-5', askFeel: true, pace: 'standard', prefill: 'prog', tutoDone: false,
-    achSeen: null, achLog: [], notifSeenAt: 0, bigTone: 'tacleur', theme: 'auto' },
+    achSeen: null, achLog: [], notifSeenAt: 0, bigTone: 'tacleur', theme: 'auto', bands: [], bigAnim: true, notifAsk: false, lastExport: 0 },
+  trash: [],
 });
 
 export function storageOK() {
@@ -98,7 +99,8 @@ const oneOf = (v, list, def) => (list.includes(v) ? v : def);
 
 function cleanSet(s) {
   if (!s || typeof s !== 'object') return null;
-  return { kg: num(s.kg, 0, 1000), reps: int(s.reps, 0, 1000), rpe: num(s.rpe, 5, 10), done: s.done === true };
+  const band = str(s.band, 24).trim();
+  return { kg: num(s.kg, -300, 1000), reps: int(s.reps, 0, 1000), rpe: num(s.rpe, 5, 10), done: s.done === true, ...(band ? { band } : {}) };
 }
 function cleanReady(r) {
   const level = int(r?.level, 1, 5);
@@ -106,6 +108,7 @@ function cleanReady(r) {
 }
 // Exos dont l'ancienne préférence « charge par bras » devient « unilatéral »
 let uniLegacy = new Set();
+const bwEquip = (e) => (e === 'lest' || e === 'assiste' ? 'pdc' : e);
 function cleanVariant(v) {
   if (!v || typeof v !== 'object') return {};
   const o = {};
@@ -126,6 +129,7 @@ function cleanWorkout(w) {
     name: str(w.name, 60), notes: str(w.notes, 1000),
     readiness: cleanReady(w.readiness),
     mode: w.mode === 'free' ? 'free' : 'prog',
+    ...(w.past === true ? { past: true, dur: int(w.dur, 5, 600) ?? 60 } : {}),
     items: arr(w.items, (it) => {
       const ex = id(it?.exId);
       if (!ex) return null;
@@ -134,7 +138,11 @@ function cleanWorkout(w) {
       if (uniLegacy.has(exId) && !it.variant) variant.uni = true;
       if (LEGACY[exId]) { variant = { ...LEGACY[exId][1], ...variant }; exId = LEGACY[exId][0]; }
       const note = str(it.note, 300).trim();
-      return { exId, variant, sets: arr(it.sets, cleanSet, 50), ...(g ? { group: g } : {}), ...(note ? { note } : {}) };
+      let sets = arr(it.sets, cleanSet, 50);
+      // v1.8 : « lesté » et « assisté » → poids du corps avec charge signée (+ lest, − aide)
+      if (variant.equip === 'assiste') { sets = sets.map((x) => ({ ...x, kg: x.kg == null ? null : -Math.abs(x.kg) })); variant.equip = 'pdc'; }
+      else if (variant.equip === 'lest') variant.equip = 'pdc';
+      return { exId, variant, sets, ...(g ? { group: g } : {}), ...(note ? { note } : {}) };
     }, 40),
   };
 }
@@ -151,7 +159,7 @@ const cleanPresetPrefs = (p) => {
   if (p?.repMin != null || p?.repMax != null || p?.inc != null) Object.assign(r, cleanPrefs(p));
   const n = str(p?.name, 60).trim();
   if (n) r.name = n;
-  if (Array.isArray(p?.equips)) { const e = [...new Set(p.equips.filter((x) => EQUIP[x]))]; if (e.length) r.equips = e; }
+  if (Array.isArray(p?.equips)) { const e = [...new Set(p.equips.map(bwEquip).filter((x) => EQUIP[x]))]; if (e.length) r.equips = e; }
   if (Array.isArray(p?.grips)) { const g = [...new Set(p.grips.filter((x) => GRIPS[x]))]; if (g.length) r.grips = g; }
   return r;
 };
@@ -174,29 +182,31 @@ export function sanitize(o) {
     };
   }, 20);
   d.active = id(o.active);
-  d.weights = arr(o.weights, (w) => {
+  const cleanWeight = (w) => {
     const i = id(w?.id), pid = id(w?.pid), dt = date(w?.date), kg = num(w?.kg, 20, 400);
     if (!i || !pid || !dt || !kg) return null;
     const tri = (v) => (v === true ? true : v === false ? false : null);
     return { id: i, pid, date: dt, kg, fasted: tri(w.fasted), toilet: tri(w.toilet) };
-  });
-  d.measures = arr(o.measures, (m) => {
+  };
+  d.weights = arr(o.weights, cleanWeight);
+  const cleanMeasure = (m) => {
     const i = id(m?.id), pid = id(m?.pid), dt = date(m?.date);
     if (!i || !pid || !dt) return null;
     const r = { id: i, pid, date: dt };
     let any = false;
     for (const [k] of MEASURES) { r[k] = num(m[k], 5, 300); if (r[k] != null) any = true; }
     return any ? r : null;
-  });
+  };
+  d.measures = arr(o.measures, cleanMeasure);
   d.customEx = arr(o.customEx, (e) => {
     const i = id(e?.id), n = str(e?.name, 60).trim();
     if (!i || !n) return null;
     const zone = ALL_ZONES.some((z) => z[0] === e.zone) ? e.zone : null;
-    const equip = oneOf(e.equip, Object.keys(EQUIP), 'machine');
-    const equips = Array.isArray(e.equips) ? [...new Set(e.equips.filter((x) => EQUIP[x]))].slice(0, 9) : [];
+    const equip = bwEquip(oneOf(e.equip, Object.keys(EQUIP), 'machine'));
+    const equips = Array.isArray(e.equips) ? [...new Set(e.equips.map(bwEquip).filter((x) => EQUIP[x]))].slice(0, 9) : [];
     const grips = Array.isArray(e.grips) ? [...new Set(e.grips.filter((x) => GRIPS[x]))] : [];
     return { id: i, name: n, muscle: oneOf(e.muscle, MUSCLES, 'Autre'), equip, equips: equips.length ? equips : [equip], ...(grips.length ? { grips } : {}),
-      custom: true, ...cleanPrefs(e), ...(zone ? { zone } : {}) };
+      custom: true, ...cleanPrefs(e), ...(zone ? { zone } : {}), ...(e.iso === true ? { iso: true } : {}) };
   }, 300);
   if (o.exPrefs && typeof o.exPrefs === 'object') {
     uniLegacy = new Set(Object.keys(o.exPrefs).filter((k) => o.exPrefs[k]?.load === 'bras'));
@@ -206,7 +216,7 @@ export function sanitize(o) {
   for (const e of Array.isArray(o.customEx) ? o.customEx : []) if (e?.load === 'bras' && id(e.id)) uniLegacy.add(e.id);
   d.workouts = arr(o.workouts, cleanWorkout);
   d.activeWorkout = o.activeWorkout ? cleanWorkout(o.activeWorkout) : null;
-  d.sprints = arr(o.sprints, (s) => {
+  const cleanSprint = (s) => {
     const i = id(s?.id), pid = id(s?.pid), dt = date(s?.date);
     if (!i || !pid || !dt) return null;
     return {
@@ -225,12 +235,24 @@ export function sanitize(o) {
         };
       }, 20),
     };
-  });
+  };
+  d.sprints = arr(o.sprints, cleanSprint);
+  // Corbeille : éléments supprimés gardés 30 jours
+  const CLEAN = { w: cleanWorkout, r: cleanSprint, p: cleanWeight, m: cleanMeasure };
+  const now = Date.now();
+  d.trash = arr(o.trash, (t) => {
+    const at = num(t?.at, 0, 1e14);
+    if (!CLEAN[t?.t] || !at || now - at > 30 * 864e5) return null;
+    const item = CLEAN[t.t](t.item);
+    return item ? { t: t.t, at, item } : null;
+  }, 500);
   d.bigPlans = arr(o.bigPlans, (b) => {
     const pid = id(b?.pid), exId = id(b?.exId), wid = id(b?.wid), dt = date(b?.date);
-    const vk = typeof b?.vk === 'string' && b.vk.length <= 120 ? b.vk : null;
+    let vk = typeof b?.vk === 'string' && b.vk.length <= 120 ? b.vk : null;
     if (!pid || !exId || !wid || !dt || vk == null) return null;
-    const sets = arr(b.sets, (x) => { const kg = num(x?.kg, 0, 1000), reps = int(x?.reps, 1, 100); return kg == null || !reps ? null : { kg, reps }; }, 10);
+    const neg = vk.startsWith('assiste|');
+    if (neg || vk.startsWith('lest|')) vk = 'pdc|' + vk.split('|').slice(1).join('|');
+    const sets = arr(b.sets, (x) => { const kg = num(x?.kg, -300, 1000), reps = int(x?.reps, 1, 100); return kg == null || !reps ? null : { kg: neg ? -Math.abs(kg) : kg, reps }; }, 10);
     return sets.length ? { pid, exId, wid, vk, date: dt, sets, note: str(b.note, 300) } : null;
   }, 300);
   d.debriefs = arr(o.debriefs, (x) => {
@@ -254,6 +276,10 @@ export function sanitize(o) {
     pace: ['debutant', 'prudent'].includes(s.pace) ? s.pace : 'standard',
     prefill: s.prefill === 'free' ? 'free' : 'prog',
     tutoDone: s.tutoDone === true,
+    bands: arr(s.bands, (b) => { const n = str(b?.name, 24).trim(), kg = num(b?.kg, 0.5, 150); return n && kg ? { name: n, kg } : null; }, 10),
+    bigAnim: s.bigAnim !== false,
+    notifAsk: s.notifAsk === true,
+    lastExport: num(s.lastExport, 0, 1e14) || 0,
     achLog: Array.isArray(s.achLog) ? s.achLog.filter((x) => x && typeof x.id === 'string' && /^[a-zA-Z0-9-]{1,24}$/.test(x.id) && Number.isFinite(x.t))
       .map((x) => ({ id: x.id, t: x.t, ...(typeof x.pid === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(x.pid) ? { pid: x.pid } : {}) })).slice(-200) : [],
     notifSeenAt: Number.isFinite(s.notifSeenAt) ? s.notifSeenAt : 0,

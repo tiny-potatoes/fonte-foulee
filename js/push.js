@@ -55,8 +55,15 @@ export async function disable(code) {
   try { await api('DELETE', '/sub', code, { endpoint: sub.endpoint }); } catch { /* déjà supprimé */ }
   await sub.unsubscribe();
 }
-export async function test(code) {
+export async function test(code, delay = 0) {
   const sub = await currentSub();
   if (!sub) throw new Error('Notifications non activées sur ce téléphone.');
-  await api('POST', '/test', code, { endpoint: sub.endpoint });
+  return api('POST', '/test', code, { endpoint: sub.endpoint, ...(delay ? { delay } : {}) });
+}
+// Diagnostic : état local + ce que le relais connaît de ce téléphone
+export async function diagnose(code) {
+  const out = { supported: pushSupported(), ios: isIOS(), standalone: isStandalone(), perm: 'Notification' in window ? Notification.permission : 'indisponible', sub: false, relay: null, err: null };
+  try { const s = await currentSub(); out.sub = !!s; if (s && code) out.relay = await api('POST', '/status', code, { endpoint: s.endpoint }); }
+  catch (e) { out.err = e.message; }
+  return out;
 }

@@ -105,7 +105,7 @@ export function achievements(db, pid) {
   const R = db.sprints.filter((s) => s.pid === pid && s.status === 'done');
   const n = W.length + R.length;
   let tonnage = 0;
-  for (const w of W) for (const it of w.items) for (const s of it.sets) if (s.done) tonnage += (s.kg || 0) * (s.reps || 0);
+  for (const w of W) for (const it of w.items) for (const s of it.sets) if (s.done) tonnage += Math.max(0, s.kg || 0) * (s.reps || 0);
   const km = R.reduce((a, s) => a + runKm(s), 0);
   const led = xpLedger(db, pid);
   const prs = led.some((e) => e.parts.some((p) => p[0].startsWith('Record')));

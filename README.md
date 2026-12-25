@@ -74,8 +74,20 @@ Sur la carte d'un exo : **« Superset »** → choisis l'exo à enchaîner (ou m
 - **Semaine** : séries de travail par muscle (repère 10–20 séries / muscle / semaine), séances muscu et sprint, et le **bilan de la semaine** (rangs gagnés, muscles oubliés, avis du Big). Le dimanche soir et le lundi, une bannière te le propose sur l'accueil.
 - **Niveau** : ton **polygone de force** sur 7 groupes (pecs, dos, épaules, biceps, triceps, quadris, ischios/fessiers) avec un rang **D → C → B → A → S** par muscle et un rang global. Calculé sur ton meilleur 1RM estimé (120 derniers jours) rapporté à ton poids de corps, avec des barèmes de force indicatifs. Chaque muscle indique ce qu'il faut soulever pour passer au rang suivant.
 
+### Mode vocal
+Bouton **Vocal** en haut de la séance : touche et parle (ou dicte avec le micro du clavier). Exemples : « série 1, 8 reps, 40 kg, 2 en réserve », « même chose », « ajoute développé couché barre prise large », « passe aux dips », « superset avec élévations latérales », « 8 reps élastique rouge », « note : siège cran 4 », « termine la séance ». L'appli affiche ce qu'elle a compris avant d'appliquer, et tout s'annule d'un geste. Les phrases sont analysées sur le téléphone ; si une phrase reste incomprise, tu peux demander au Big.
+
+### Poids du corps : lest et aide
+Tractions, dips, pompes… : plus de choix « lesté / assisté ». Le bouton **+ / −** à côté des kilos : **+10** = 10 kg de lest, **−15** = 15 kg d'aide (élastique, machine), **0** = poids du corps seul. Enregistre tes élastiques (Réglages → Séance → Mes élastiques) pour les choisir sans taper de chiffre. La progression est continue : moins d'aide → poids du corps → plus de lest. Les anciennes séances « lesté » et « assisté » ont été fusionnées automatiquement.
+
+### Séances passées et import de carnets
+**Fonte → Ajouter une séance passée** : à la main (date, heure, durée), ou en important un texte, un fichier .txt/.md (Notes iPhone, Samsung Notes) ou une photo de carnet. Le Big transcrit **sans rien inventer** (valeur illisible = laissée vide et surlignée) ; tu vérifies tout sur un écran de contrôle avant d'enregistrer. Sans le Big, l'import texte marche avec une ligne par exo (« DC barre 3x8 60kg », « Tractions 8/7/6 »).
+
+### Corbeille et copie lisible
+Ce que tu supprimes (séances, sorties, pesées, mensurations) reste **30 jours** dans Réglages → Sauvegarde → Corbeille. **Exporter en texte** crée un carnet .md lisible partout (Notes, Samsung Notes…), même sans l'appli.
+
 ### Le ressenti (RPE)
-Après chaque série validée, l'appli te demande comment tu te sens : **Facile** (4+ reps en réserve), **Correct** (3), **Dur** (2), **Très dur** (1), **À fond** (échec). Désactivable dans les réglages. Il sert à l'appli (un palier atteint « à fond » est consolidé avant de monter) et au Big.
+Après chaque série validée, l'appli te demande comment tu te sens : **Facile** (4+ reps en réserve, « RIR »), **Correct** (3), **Dur** (2), **Très dur** (1), **À fond** (0, échec). Désactivable dans les réglages. Il sert à l'appli (un palier atteint « à fond » est consolidé avant de monter) et au Big.
 
 ### Foulée : noter ses sorties
 - **Course / Endurance** : distance + durée (« 45:30 » ou « 1:05:30 ») → allure et vitesse calculées. Dénivelé et FC moyenne en option.
@@ -141,11 +153,11 @@ Et c'est tout : chaque téléphone connecté avec son code se sauvegarde automat
 ### e. Activer les notifications (bilan du dimanche + pesées)
 Ça passe aussi par ton relais (il faut que la sauvegarde cloud, étape d, soit faite).
 1. Remplace le code du worker par la nouvelle version de `worker/worker.js` → **Deploy**.
-2. Sur le worker : **Settings → Triggers → Cron Triggers → Add** (parfois affiché « Trigger Events ») → expression **`*/15 * * * *`** (toutes les 15 min) → **Add**. La prise en compte peut prendre jusqu'à 15 min.
+2. Sur le worker : **Settings → Triggers → Cron Triggers → Add** (parfois affiché « Trigger Events ») → expression **`* * * * *`** (toutes les minutes : rappels à la minute près, sans doublon) → **Add**. Si tu avais `*/15 * * * *`, modifie-le.
 3. Sur le téléphone : **Réglages → Notifications → activer**.
    - **iPhone** : uniquement depuis l'appli **ajoutée à l'écran d'accueil** (Safari → Partager → Sur l'écran d'accueil), iOS 16.4 ou plus récent. Ouvre-la depuis son icône, puis active.
    - **Android** : marche dans Chrome, installée ou non.
-4. « Envoyer une notification de test » pour vérifier.
+4. « Envoyer une notification de test » pour vérifier. En cas de souci : **Réglages → Outils développeur → Diagnostic** (vérifie chaque maillon, avec un test « dans 1 minute » qui passe par le cron).
 
 Tu reçois : le **bilan de la semaine** le dimanche (19 h par défaut, réglable) et les **rappels de pesée** aux jours/heure choisis dans Corps → Rappels. Les clés de notification sont créées automatiquement par le relais et les messages sont chiffrés de bout en bout (seul ton téléphone peut les lire). La notif ne contient aucune donnée perso : le détail du bilan est calculé sur ton téléphone quand tu l'ouvres.
 
@@ -180,7 +192,7 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/exercises.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.7.0` → `fonte-v1.7.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.8.0` → `fonte-v1.8.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
@@ -190,6 +202,7 @@ js/app.js             écrans & navigation
 js/logic.js           IMC, mensurations, Foulée
 js/exercises.js       exercices, variantes, surcharge progressive, rangs
 js/game.js            XP, niveaux, succès
+js/voice.js           mode vocal et import de carnets (analyse des phrases)
 js/store.js           stockage local, chiffrement, validation
 js/coach.js           le Big (contexte + appel)
 js/config.js          adresse du relais du Big
