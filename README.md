@@ -9,7 +9,7 @@ Pas de compte, pas de serveur pour tes données : **elles restent sur ton télé
 
 1. Crée un compte GitHub et **active la double authentification** (Settings → Password and authentication).
 2. **New repository** → nom `fonte-foulee` → **Public** → *Create repository*.
-3. Clique sur **uploading an existing file**, glisse **tout le contenu de ce dossier** (dossiers `css`, `js`, `icons`, `worker` et les fichiers `index.html`, `sw.js`, `manifest.webmanifest`…) → *Commit changes*.
+3. Clique sur **uploading an existing file**, glisse **tout le contenu de ce dossier** (dossiers `css`, `js`, `icons`, `img`, `worker` et les fichiers `index.html`, `sw.js`, `manifest.webmanifest`…) → *Commit changes*.
 4. **Settings → Pages** → Source : `Deploy from a branch` → Branch `main` / `/ (root)` → *Save*.
 5. 1 à 2 minutes plus tard : `https://TON-PSEUDO.github.io/fonte-foulee/`
 
@@ -46,6 +46,18 @@ Rythme réglable dans Réglages → Progression : **Débutant / Standard / Prude
 ### Mode Surcharge / Libre
 En haut de chaque séance : **Surcharge** = séries pré-remplies avec l'objectif du jour (plan du Big, sinon l'algorithme), tu valides ✓ ou tu corriges. **Libre** = champs vides (la colonne « Préc. » reste). Mode par défaut dans Réglages.
 
+### Images des exercices
+Chaque exercice a son image 3D (muscle principal en rouge, muscles secondaires en orange). Les images ont été créées pour l'appli : le corps vient de MakeHuman (domaine public, CC0). Elles sont regroupées en 7 planches dans `img/`.
+
+### Types de série
+Touche le numéro d'une série : **Normale**, **Échauffement** (É : exclu du volume, des records et de la progression) ou **Dégressive** (D : la descente compte pour une seule série effective avec celle d'avant).
+
+### Séances types
+L'appli reconnaît tes séances (Push, Pull, Jambes, Haut du corps, Full body) d'après les muscles travaillés. **Démarrer une séance → Push** : tes exos habituels sont prêts, avec leurs objectifs du jour.
+
+### Niveaux et calibration
+Le rang d'un muscle combine tes meilleurs exos. Une machine seule donne un rang « estimé », plafonné à B : le poids affiché dépend des leviers et des poulies. **Fonte → Niveau → Calibrer mes machines** : compare une série dessus avec une série en charge libre.
+
 ### Exercices et variantes
 Un exercice par mouvement, puis sa **variante** : matériel (barre, EZ, haltères, machine, poulie, Smith ; poids du corps / lesté / assisté pour dips et tractions), **prise** (pronation, supination, neutre), écartement, **unilatéral**, et la **marque de la machine** (facultatif). Chaque variante a sa propre progression, regroupée sous le même exercice. Les anciennes données sont converties automatiquement.
 
@@ -68,6 +80,8 @@ Chaque séance rapporte de l'XP (participation, séries, records, perfs maintenu
 - Au début de chaque séance (muscu ou sprint), l'appli demande ta **forme du jour** (Épuisé → Au top) et, si tu veux, pourquoi (peu dormi, fatigue nerveuse, courbatures…). Une séance faite **fatigué** ne compte pas comme une régression : la progression se base sur ta dernière séance en forme normale, et le Big relativise.
 
 ### Supersets / bisets
+Si deux exos enchaînés partagent un muscle (pompes + épaules), l'appli garde une progression « superset » séparée. Sinon (pompes + tractions), la progression est commune. Les records restent communs.
+
 Sur la carte d'un exo : **« Superset »** → choisis l'exo à enchaîner (ou menu ••• → « Enchaîner avec l'exo suivant »). Les exos liés sont regroupés ; quand tu valides une série du premier, l'appli t'envoie directement au suivant.
 
 ### Semaine & Niveau (onglet Fonte)
@@ -117,13 +131,13 @@ Choisis les jours et l'heure dans **Corps → Rappels**, puis active les notific
    | Type | Nom | Valeur |
    |---|---|---|
    | Secret | `ANTHROPIC_API_KEY` | ta clé `sk-ant-…` (créée sur console.anthropic.com) |
-   | Secret | `ACCESS_CODES` | un code par personne, séparés par une virgule, ex. `lucas-7Gk2pQ9xR,pote-Vb4mT8zrW` |
+   | Secret | `ACCESS_CODES` | un code par personne, séparés par une virgule, ex. `CODE-1,CODE-2` (jamais ces exemples) |
    | Texte | `ALLOWED_ORIGIN` | `https://TON-PSEUDO.github.io` (sans `/` à la fin) |
 
    → **Deploy**.
 5. Copie l'adresse du worker (ex. `https://le-big.ton-sous-domaine.workers.dev`).
 
-> Codes : 8 caractères minimum ; lettres, chiffres, `-` et `_` uniquement. Rends-les difficiles à deviner (pas `lucas123`).
+> Codes : 8 caractères minimum ; lettres, chiffres, `-` et `_` uniquement. Prends des codes longs tirés au hasard : **Réglages → Contrôle de sécurité → Créer un code solide**. Le code protège à la fois le Big et ta sauvegarde.
 
 ### b. Brancher le relais dans l'appli
 Sur GitHub, ouvre `js/config.js` → crayon → remplace `''` par ton adresse :
@@ -135,7 +149,7 @@ export const BIG_PROXY_URL = 'https://le-big.ton-sous-domaine.workers.dev';
 ### c. Connecter les téléphones (une seule fois)
 Envoie ce lien **en privé** à ton pote (il contient son code) :
 ```
-https://TON-PSEUDO.github.io/fonte-foulee/#acces=pote-Vb4mT8zrW
+https://TON-PSEUDO.github.io/fonte-foulee/#acces=CODE-DE-TON-POTE
 ```
 Il l'ouvre → le Big est connecté, le code est enregistré sur son téléphone et effacé de l'adresse. Fais pareil avec ton code. (Ou tape le code dans l'onglet Le Big.)
 
@@ -176,6 +190,20 @@ Tu reçois : le **bilan de la semaine** le dimanche (19 h par défaut, réglable
 
 La voix est transcrite par Cloudflare (modèle Whisper) puis oubliée : l'appli et le relais ne la gardent pas. L'offre gratuite de Workers AI (10 000 « neurones » par jour) couvre très largement quelques séances.
 
+### h. Activer les limites anti-abus (3 min, gratuit)
+1. Sur Cloudflare : **Storage & Databases → D1 → Create** → nom `fonte-limites`. Rien à écrire dedans.
+2. Worker `le-big` → **Bindings → Add → D1 database** → nom de variable **`DB`** → `fonte-limites` → **Deploy**.
+3. Worker → **Settings → Domains & Routes** → **Preview URLs** (ou « Version URLs ») → **Disable** : sinon d'anciennes versions du relais, sans ces protections, peuvent rester accessibles. Garde l'adresse `workers.dev` active.
+4. Dans l'appli : **Réglages → Contrôle de sécurité** → « Limites actives ».
+
+10 mauvais codes = connexion bloquée 15 minutes. Le Big : 30 questions par personne et par jour, 80 pour tout le monde (Opus compte double, un import compte triple). Valeurs modifiables en haut de `worker/worker.js` (`LIMITS`).
+
+### i. Changer un code
+1. Exporte d'abord tes données (Réglages → Exporter).
+2. **Ajoute** le nouveau code dans `ACCESS_CODES` sans enlever l'ancien → Deploy.
+3. Dans l'appli : Le Big → **Déconnecter ce téléphone**, puis entre le nouveau code. La sauvegarde repart avec lui.
+4. Vérifie dans Réglages → Sauvegarde, réactive les notifications, et seulement ensuite retire l'ancien code.
+
 ### Qui peut faire quoi
 - Un visiteur de ton site **sans code** : refusé par le relais.
 - Un autre site qui essaierait d'utiliser ton relais : refusé (contrôle de l'origine).
@@ -185,7 +213,8 @@ Sans relais, en dépannage : l'onglet Le Big permet aussi de copier la question 
 
 ## 5. Sécurité
 
-- **Pas de serveur ni de base de données** pour tes données : rien à pirater à distance. GitHub n'héberge que le code.
+- Sans code, tes données restent sur ton téléphone. Avec la sauvegarde cloud, une copie **chiffrée** est stockée sur Cloudflare ; il faut ton code pour la lire. GitHub n'héberge que le code de l'appli.
+- **Double authentification obligatoire** sur GitHub, Cloudflare, Anthropic et ta boîte mail : qui contrôle ces comptes contrôle l'appli.
 - **CSP stricte** : aucun script externe, aucun CDN ; connexions autorisées seulement vers le site, l'API Claude et ton relais `workers.dev`.
 - **Protection XSS** : rien de ce que tu tapes n'est interprété comme du code.
 - **Imports validés** champ par champ.
@@ -202,7 +231,7 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/exercises.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v1.9.0` → `fonte-v1.9.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v2.0.0` → `fonte-v2.0.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```

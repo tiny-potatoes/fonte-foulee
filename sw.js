@@ -1,19 +1,27 @@
 // Service worker : fonctionnement hors-ligne. N'intercepte QUE les fichiers du site (jamais l'API).
-const CACHE = 'fonte-v1.9.0';
-const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/push.js', 'js/exercises.js', 'js/game.js', 'js/voice.js', 'js/mic.js', 'js/mic-worklet.js', 'js/nutri.js',
+const CACHE = 'fonte-v2.0.0';
+const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/push.js', 'js/exercises.js', 'js/game.js', 'js/voice.js', 'js/mic.js', 'js/mic-worklet.js', 'js/nutri.js', 'js/imgs.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/big.webp'];
+
+// Planches d'images des exercices : cache à part, gardé d'une version à l'autre (changer le numéro si les images changent)
+const IMG_CACHE = 'fonte-img-1';
+const IMAGES = ['mini', 'pecs', 'dos', 'epaules', 'jambes', 'bras', 'abdos'].map((x) => `img/exos-${x}.webp`);
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' = on ignore le cache HTTP de GitHub Pages (10 min) pour bien prendre la nouvelle version
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== IMG_CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()).then(() => caches.open(IMG_CACHE)).then((c) => Promise.allSettled(IMAGES.map((u) => c.match(u).then((hit) => hit || c.add(u))))));
 });
 // Réseau d'abord (mises à jour immédiates), cache en secours hors-ligne.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/img/exos-')) {
+    e.respondWith(caches.open(IMG_CACHE).then((c) => c.match(e.request).then((hit) => hit || fetch(e.request).then((res) => { if (res.ok) c.put(e.request, res.clone()); return res; }))));
+    return;
+  }
   e.respondWith(
     fetch(e.request.mode === 'navigate' ? e.request.url : e.request, { cache: 'no-cache' }).then((res) => {
       if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }

@@ -752,3 +752,23 @@ details summary::-webkit-details-marker { display: none; }
 .food-watch { display: flex; flex-direction: column; gap: 3px; } .food-watch + .food-watch { padding-top: 10px; border-top: 0.5px solid var(--line); } .food-watch .tag { margin-left: 8px; }
 .toast.has-action { max-width: calc(100vw - 24px); width: max-content; border-radius: 22px; }
 .toast-btn { flex: none; white-space: nowrap; }
+/* Contrôle de sécurité */
+.secu-list { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 14px; }
+.secu-list p { margin: 3px 0 0; }
+.secu-code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; user-select: all; }
+
+/* v2.0 : images des exercices */
+.exo-img { width: 58px; height: 58px; border-radius: 12px; background-color: #fff; background-repeat: no-repeat; flex: none; display: block; }
+.exo-img.none { display: grid; place-items: center; background: var(--fill); color: var(--muted); }
+.exo-img.big { width: min(100%, 300px); height: auto; aspect-ratio: 1; margin: 0 auto 12px; border-radius: 20px; }
+.row.with-img { min-height: 74px; padding: 8px 14px 8px 10px; }
+.img-btn { padding: 0; background: none; border: 0; flex: none; align-self: flex-start; border-radius: 12px; }
+.ex-head .ex-title { flex: 1; min-width: 0; }
+.kind-row.off { opacity: 0.4; }
+.kind-row.off .exo-img { filter: grayscale(1); }
+.idx-btn.t-w, .set-row.done .idx-btn.t-w { color: var(--gold); background: color-mix(in srgb, var(--gold) 16%, transparent); box-shadow: none; }
+.idx-btn.t-d:not([class*=' f']), .set-row.done .idx-btn.t-d:not([class*=' f']) { color: var(--blue); background: color-mix(in srgb, var(--blue) 14%, transparent); box-shadow: none; }
+.pill.soft { opacity: 0.65; }
+.calib-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.calib-pair .exo-img.big { width: 100%; margin: 0 0 6px; }
+.calib-out { font-weight: 600; margin: 4px 0 14px; }

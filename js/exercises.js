@@ -7,6 +7,7 @@ export const MUSCLES = ['Pectoraux', 'Dos', 'Épaules', 'Jambes', 'Bras', 'Abdos
 // lest / assiste : anciens matériels (avant v1.8), convertis en « pdc » avec une charge signée (+ lest, − aide)
 export const EQUIP = { barre: 'Barre', ez: 'Barre EZ', haltere: 'Haltères', machine: 'Machine', poulie: 'Poulie', smith: 'Smith', pdc: 'Poids du corps', lest: 'Lesté', assiste: 'Assisté', kb: 'Kettlebell', disque: 'Disque' };
 export const GRIPS = { pronation: 'Pronation', supination: 'Supination', neutre: 'Neutre' };
+export const STYLES = { horizontale: 'Horizontale', inclinee: 'Inclinée', declinee: 'Déclinée', wide: 'Wide' };
 export const WIDTHS = { serree: 'Serrée', normale: 'Normale', large: 'Large' };
 const INC = { barre: 2.5, ez: 2.5, smith: 2.5, haltere: 2, machine: 5, poulie: 2.5, pdc: 2.5, lest: 2.5, assiste: 5, kb: 4, disque: 5 };
 export const EQUIP_PICK = ['barre', 'ez', 'haltere', 'machine', 'poulie', 'smith', 'pdc', 'kb', 'disque'];
@@ -40,26 +41,27 @@ const ISO = new Set(['pecdeck', 'pullover', 'lumbar', 'shrug', 'lateral', 'reard
   'pushdown', 'skull', 'overhead', 'cablecrunch', 'legraise', 'russian', 'abwheel', 'curl-db', 'hammer']);
 const F = (id, name, muscle, zone, equips, repMin, repMax, o = {}) => ({
   id: 'p-' + id, name, muscle, zone, equips, equip: equips[0], repMin, repMax, iso: ISO.has(id),
-  grips: o.grips || null, widths: !!o.widths, uniOk: o.uni !== false, incBy: o.inc || {}, std: o.std || {}, hidden: !!o.hidden, sec: o.sec || [],
+  grips: o.grips || null, widths: !!o.widths, uniOk: o.uni !== false, incBy: o.inc || {}, std: o.std || {}, hidden: !!o.hidden, sec: o.sec || [], styles: o.styles || null,
 });
 const ALLG = ['pronation', 'supination', 'neutre'];
 export const PRESETS = [
-  F('bench', 'Développé couché', 'Pectoraux', 'pecs', ['barre', 'haltere', 'smith', 'machine'], 6, 10, { widths: true, uni: false, sec: ['triceps', 'epaules'],
-    std: { barre: [0.75, 1.0, 1.35, 1.7], haltere: [0.5, 0.7, 0.9, 1.1], smith: [0.8, 1.05, 1.4, 1.75], machine: [0.7, 1.0, 1.3, 1.6] } }),
-  F('incline-db', 'Développé incliné', 'Pectoraux', 'pecs', ['haltere', 'barre', 'smith', 'machine'], 8, 12, { uni: false, sec: ['epaules', 'triceps'],
-    std: { haltere: [0.5, 0.7, 0.9, 1.1], barre: [0.6, 0.85, 1.15, 1.45], smith: [0.65, 0.9, 1.2, 1.5], machine: [0.6, 0.85, 1.15, 1.45] } }),
-  F('pecdeck', 'Écarté pectoraux', 'Pectoraux', 'pecs', ['machine', 'poulie', 'haltere'], 10, 15, { std: { machine: [0.5, 0.75, 1.0, 1.25] } }),
-  F('dips', 'Dips', 'Pectoraux', 'pecs', ['pdc', 'machine'], 6, 12, { uni: false, sec: ['triceps'],
+  F('bench', 'Développé couché', 'Pectoraux', 'pecs', ['barre', 'haltere', 'smith'], 6, 10, { widths: true, uni: false, sec: ['triceps', 'epaules'],
+    std: { barre: [0.75, 1.0, 1.35, 1.7], haltere: [0.5, 0.7, 0.9, 1.1], smith: [0.8, 1.05, 1.4, 1.75] } }),
+  F('incline-db', 'Développé incliné', 'Pectoraux', 'pecs', ['haltere', 'barre', 'smith'], 8, 12, { uni: false, sec: ['epaules', 'triceps'],
+    std: { haltere: [0.5, 0.7, 0.9, 1.1], barre: [0.6, 0.85, 1.15, 1.45], smith: [0.65, 0.9, 1.2, 1.5] } }),
+  F('chest-press', 'Presse pectoraux', 'Pectoraux', 'pecs', ['machine'], 8, 12, { styles: ['horizontale', 'inclinee', 'declinee', 'wide'], sec: ['triceps', 'epaules'], std: { machine: [0.7, 1.05, 1.5, 1.9] } }),
+  F('pecdeck', 'Écarté pectoraux', 'Pectoraux', 'pecs', ['machine', 'poulie', 'haltere'], 10, 15, { sec: ['epaules'], std: { machine: [0.8, 1.1, 1.5, 1.9] } }),
+  F('dips', 'Dips', 'Pectoraux', 'pecs', ['pdc', 'machine'], 6, 12, { uni: false, sec: ['triceps', 'epaules'],
     std: { pdc: [1.1, 1.35, 1.6, 1.9], machine: [0.8, 1.1, 1.4, 1.7] } }),
-  F('pushup', 'Pompes', 'Pectoraux', 'pecs', ['pdc'], 10, 25, { uni: false, widths: true, sec: ['triceps'] }),
-  F('pushup-incl', 'Pompes inclinées (mains surélevées)', 'Pectoraux', 'pecs', ['pdc'], 10, 25, { uni: false, sec: ['triceps'] }),
+  F('pushup', 'Pompes', 'Pectoraux', 'pecs', ['pdc'], 10, 25, { uni: false, widths: true, sec: ['triceps', 'epaules'] }),
+  F('pushup-incl', 'Pompes inclinées (mains surélevées)', 'Pectoraux', 'pecs', ['pdc'], 10, 25, { uni: false, sec: ['triceps', 'epaules'] }),
   F('pushup-decl', 'Pompes déclinées (pieds surélevés)', 'Pectoraux', 'pecs', ['pdc'], 8, 20, { uni: false, sec: ['epaules', 'triceps'] }),
   F('pushup-close', 'Pompes serrées (triceps)', 'Bras', 'triceps', ['pdc'], 8, 20, { uni: false, sec: ['pecs'] }),
   F('pushup-pike', 'Pompes piquées (épaules)', 'Épaules', 'epaules', ['pdc'], 6, 15, { uni: false, sec: ['triceps'] }),
   F('pullup', 'Tractions', 'Dos', 'dos', ['pdc'], 5, 10, { grips: ALLG, widths: true, uni: false, sec: ['biceps'],
     std: { pdc: [1.0, 1.25, 1.5, 1.75] } }),
   F('latpull', 'Tirage vertical', 'Dos', 'dos', ['poulie', 'machine'], 8, 12, { grips: ALLG, widths: true, sec: ['biceps'],
-    std: { poulie: [0.6, 0.85, 1.1, 1.35], machine: [0.6, 0.85, 1.1, 1.35] } }),
+    std: { poulie: [0.75, 1.05, 1.35, 1.65], machine: [0.75, 1.05, 1.35, 1.65] } }),
   F('row', 'Rowing', 'Dos', 'dos', ['barre', 'haltere', 'machine', 'poulie', 'smith', 'kb'], 6, 10, { grips: ALLG, sec: ['biceps'],
     std: { barre: [0.6, 0.85, 1.15, 1.45], haltere: [0.6, 0.85, 1.15, 1.45], machine: [0.6, 0.85, 1.15, 1.45], poulie: [0.6, 0.85, 1.1, 1.35], smith: [0.6, 0.85, 1.15, 1.45] } }),
   F('tbar', 'Rowing T-Bar', 'Dos', 'dos', ['machine', 'barre'], 8, 12, { grips: ['neutre', 'pronation'], widths: true, uni: false, sec: ['biceps'], inc: { barre: 5 },
@@ -67,25 +69,25 @@ export const PRESETS = [
   F('pullover', 'Pull-over', 'Dos', 'dos', ['haltere', 'poulie', 'machine'], 10, 15, { uni: false, sec: ['pecs'], inc: { haltere: 2 } }),
   F('lumbar', 'Extension lombaire', 'Dos', 'dos', ['pdc', 'disque', 'haltere', 'kb', 'machine'], 10, 15, { uni: false, sec: ['ischios'] }),
   F('seatedrow', 'Tirage horizontal', 'Dos', 'dos', ['poulie', 'machine'], 8, 12, { grips: ALLG, widths: true, sec: ['biceps'],
-    std: { poulie: [0.6, 0.85, 1.1, 1.35], machine: [0.6, 0.85, 1.1, 1.35] } }),
+    std: { poulie: [0.8, 1.1, 1.4, 1.75], machine: [0.8, 1.1, 1.4, 1.75] } }),
   F('deadlift', 'Soulevé de terre', 'Dos', 'dos', ['barre'], 3, 6, { uni: false, sec: ['ischios', 'quadris'], inc: { barre: 5 }, std: { barre: [1.25, 1.75, 2.25, 2.75] } }),
   F('shrug', 'Shrugs (trapèzes)', 'Dos', 'dos', ['barre', 'haltere', 'machine', 'smith'], 10, 15),
   F('ohp', 'Développé militaire', 'Épaules', 'epaules', ['barre', 'haltere', 'machine', 'smith', 'kb'], 6, 10,
-    { sec: ['triceps'], std: { barre: [0.5, 0.7, 0.9, 1.1], haltere: [0.4, 0.6, 0.8, 1.0], machine: [0.5, 0.7, 0.9, 1.1], smith: [0.55, 0.75, 0.95, 1.15] } }),
+    { sec: ['triceps'], std: { barre: [0.5, 0.7, 0.9, 1.1], haltere: [0.4, 0.6, 0.8, 1.0], machine: [0.6, 0.95, 1.35, 1.8], smith: [0.55, 0.75, 0.95, 1.15] } }),
   F('lateral', 'Élévations latérales', 'Épaules', 'epaules', ['haltere', 'poulie', 'machine'], 12, 20, { inc: { haltere: 1, poulie: 1.25 },
-    std: { haltere: [0.2, 0.3, 0.4, 0.5], poulie: [0.1, 0.15, 0.2, 0.25], machine: [0.3, 0.45, 0.6, 0.75] } }),
+    std: { haltere: [0.2, 0.3, 0.4, 0.6], poulie: [0.1, 0.15, 0.2, 0.3], machine: [0.5, 0.75, 1.1, 1.45] } }),
   F('reardelt', 'Oiseau / pec deck inversé (arrière d’épaule)', 'Épaules', 'epaules', ['machine', 'haltere', 'poulie'], 12, 20, { inc: { haltere: 1 } }),
   F('facepull', 'Face pull', 'Épaules', 'epaules', ['poulie'], 12, 20, { uni: false, std: { poulie: [0.3, 0.45, 0.6, 0.75] } }),
   F('squat', 'Squat', 'Jambes', 'quadris', ['barre', 'smith', 'haltere', 'kb'], 5, 8, { uni: false, sec: ['ischios'], std: { barre: [1.0, 1.5, 2.0, 2.5], smith: [1.1, 1.6, 2.1, 2.6] } }),
   F('hack', 'Hack squat', 'Jambes', 'quadris', ['machine'], 8, 12, { inc: { machine: 10 } }),
-  F('legpress', 'Presse à cuisses', 'Jambes', 'quadris', ['machine'], 8, 12, { inc: { machine: 10 }, std: { machine: [1.75, 2.5, 3.5, 4.5] } }),
+  F('legpress', 'Presse à cuisses', 'Jambes', 'quadris', ['machine'], 8, 12, { inc: { machine: 10 }, std: { machine: [2.0, 2.9, 3.9, 5.0] } }),
   F('bulgarian', 'Fentes bulgares', 'Jambes', 'quadris', ['haltere', 'barre', 'smith', 'kb'], 8, 12, { sec: ['ischios'], std: { haltere: [0.4, 0.7, 1.0, 1.3] } }),
   F('lunge', 'Fentes', 'Jambes', 'quadris', ['haltere', 'barre', 'smith', 'kb'], 8, 12, { sec: ['ischios'] }),
-  F('legext', 'Leg extension', 'Jambes', 'quadris', ['machine'], 10, 15, { std: { machine: [0.6, 0.9, 1.2, 1.5] } }),
+  F('legext', 'Leg extension', 'Jambes', 'quadris', ['machine'], 10, 15, { std: { machine: [0.9, 1.3, 1.8, 2.3] } }),
   F('rdl', 'Soulevé de terre roumain', 'Jambes', 'ischios', ['barre', 'haltere', 'smith', 'kb'], 6, 10, { sec: ['dos'], inc: { barre: 5 }, std: { barre: [1.0, 1.4, 1.8, 2.2], haltere: [0.8, 1.1, 1.45, 1.8] } }),
   F('hipthrust', 'Hip thrust', 'Jambes', 'ischios', ['barre', 'machine', 'smith'], 8, 12, { uni: false, inc: { barre: 5 },
     std: { barre: [1.25, 1.75, 2.4, 3.0], machine: [1.25, 1.75, 2.4, 3.0], smith: [1.25, 1.75, 2.4, 3.0] } }),
-  F('legcurl', 'Leg curl', 'Jambes', 'ischios', ['machine'], 10, 15, { std: { machine: [0.5, 0.7, 0.95, 1.2] } }),
+  F('legcurl', 'Leg curl', 'Jambes', 'ischios', ['machine'], 10, 15, { std: { machine: [0.7, 1.0, 1.4, 1.8] } }),
   F('calf', 'Mollets', 'Jambes', 'mollets', ['machine', 'smith', 'haltere', 'pdc'], 10, 15),
   F('powerclean', 'Power clean', 'Jambes', 'quadris', ['barre'], 2, 5, { uni: false, sec: ['ischios', 'dos'] }),
   F('kbswing', 'Kettlebell swing', 'Jambes', 'ischios', ['kb', 'haltere'], 12, 20, { uni: false, inc: { kb: 4 } }),
@@ -102,14 +104,12 @@ export const PRESETS = [
   F('russian', 'Russian twist', 'Abdos', 'abdos', ['pdc', 'disque', 'haltere', 'kb'], 16, 30, { uni: false }),
   F('abwheel', 'Roue abdominale', 'Abdos', 'abdos', ['pdc'], 6, 15, { uni: false }),
   // Anciens exos (v1.0–1.5) fusionnés dans une famille : gardés pour lire les vieilles données, cachés de la liste.
-  F('chest-press', 'Presse pectoraux', 'Pectoraux', 'pecs', ['machine'], 8, 12, { hidden: true }),
   F('db-press', 'Développé épaules haltères', 'Épaules', 'epaules', ['haltere'], 8, 12, { hidden: true }),
   F('curl-db', 'Curl haltères', 'Bras', 'biceps', ['haltere'], 8, 12, { hidden: true }),
   F('hammer', 'Curl marteau', 'Bras', 'biceps', ['haltere'], 8, 12, { hidden: true }),
 ];
 // Ancien exo → [famille, variante]
 export const LEGACY = {
-  'p-chest-press': ['p-bench', { equip: 'machine' }],
   'p-db-press': ['p-ohp', { equip: 'haltere' }],
   'p-curl-db': ['p-curl', { equip: 'haltere', grip: 'supination' }],
   'p-hammer': ['p-curl', { equip: 'haltere', grip: 'neutre' }],
@@ -143,24 +143,26 @@ export function normVariant(ex, v = {}) {
   const out = { equip };
   if (ex.grips) out.grip = ex.grips.includes(v.grip) ? v.grip : ex.grips[0];
   if (ex.widths) out.width = WIDTHS[v.width] ? v.width : 'normale';
+  if (ex.styles) out.style = ex.styles.includes(v.style) ? v.style : ex.styles[0];
   if (ex.uniOk && v.uni) out.uni = true;
   const m = typeof v.machine === 'string' ? v.machine.trim().slice(0, 40) : '';
   if (m && MACHINE_EQUIPS.includes(equip)) out.machine = m;
   return out;
 }
-export const vkey = (v) => [v.equip, v.grip || '', v.width || '', v.uni ? 'u' : '', (v.machine || '').toLowerCase()].join('|');
+export const vkey = (v) => [v.equip, v.grip || '', v.width || '', v.uni ? 'u' : '', (v.machine || '').toLowerCase(), ...(v.style ? [v.style] : [])].join('|');
 export const itemVariant = (db, it) => normVariant(getEx(db, it.exId), it.variant || {});
 export const itemVkey = (db, it) => vkey(itemVariant(db, it));
 export function variantLabel(ex, v, short = false) {
   const p = [];
-  if (ex.equips.length > 1 || !short) p.push(EQUIP[v.equip]);
+  if (v.style && ex.styles) p.push(STYLES[v.style]);
+  if (ex.equips.length > 1 || (!short && !ex.styles)) p.push(EQUIP[v.equip]);
   if (v.grip && ex.grips && (ex.grips.length > 1)) p.push(GRIPS[v.grip].toLowerCase());
   if (v.width && v.width !== 'normale') p.push('prise ' + WIDTHS[v.width].toLowerCase());
-  if (v.uni) p.push(ex.muscle === 'Jambes' ? 'une jambe' : 'un bras');
+  if (v.uni) p.push('par côté');
   if (v.machine) p.push(v.machine);
   return p.join(' · ');
 }
-export const hasOptions = (ex) => ex.equips.length > 1 || !!ex.grips || ex.widths || ex.uniOk || ex.equips.some((e) => MACHINE_EQUIPS.includes(e));
+export const hasOptions = (ex) => !!ex.styles || ex.equips.length > 1 || !!ex.grips || ex.widths || ex.uniOk || ex.equips.some((e) => MACHINE_EQUIPS.includes(e));
 export const incFor = (ex, equip) => (ex.incOverride != null ? ex.incOverride : ex.incBy?.[equip] ?? INC[equip] ?? 2.5);
 export function loadShort(v) {
   const base = v.equip === 'haltere' ? 'kg / haltère' : isBW(v) ? 'Lest ±' : 'kg';
@@ -179,24 +181,47 @@ const better = (equip) => (equip === 'assiste' ? (a, b) => a < b : (a, b) => a >
 // Texte d'une charge : « +10 kg », « aide 15 kg », « PDC »
 export const kgLabel = (v, k) => (isBW(v) ? (k > 0 ? `+${fmt(k, 2)} kg` : k < 0 ? `aide ${fmt(-k, 2)} kg` : 'PDC') : `${fmt(k || 0, 2)} kg`);
 
+// ---------- Types de série : normale, 'w' échauffement, 'd' dégressive ----------
+export const isWork = (s) => !s.t; // série de travail « normale »
+// Séries effectives : l'échauffement ne compte pas, une descente dégressive compte avec la série qui la précède
+export function effSets(sets) {
+  let n = 0, open = false;
+  for (const s of sets) {
+    if (!s.done || s.t === 'w') continue;
+    if (s.t === 'd' && open) continue;
+    n++; open = true;
+  }
+  return n;
+}
+// Superset avec un exo voisin qui utilise un muscle en commun : on arrive déjà fatigué
+export function sharedSuperset(db, items, idx) {
+  const it = items[idx];
+  if (!it?.group) return false;
+  const z = (x) => { const ex = getEx(db, x.exId); return new Set([zoneOf(ex), ...(ex.sec || [])].filter(Boolean)); };
+  const me = z(it);
+  for (const d of [-1, 1]) for (let j = idx + d; items[j]?.group === it.group; j += d) if (items[j].exId !== it.exId && [...z(items[j])].some((q) => me.has(q))) return true;
+  return false;
+}
 // Historique (plus récent d'abord). Avec vk : une seule variante ; sinon toutes.
-export function exHistory(db, pid, exId, vk = null) {
+export function exHistory(db, pid, exId, vk = null, ss = null) {
   const out = [];
   const ex = getEx(db, exId);
   const bw = bodyWeight(db, pid);
   const ws = db.workouts.filter((w) => w.pid === pid).sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
   for (const w of ws) {
-    for (const it of w.items) {
+    for (const [idx, it] of w.items.entries()) {
       if (it.exId !== exId) continue;
       const v = normVariant(ex, it.variant || {});
       const k = vkey(v);
       if (vk != null && k !== vk) continue;
-      const sets = it.sets.filter((s) => s.done && s.reps > 0);
+      const all = it.sets.filter((s) => s.done && s.reps > 0), sets = all.filter(isWork);
       if (!sets.length) continue;
+      const shared = sharedSuperset(db, w.items, idx);
+      if (ss != null && shared !== ss) continue;
       const cmp = better(v.equip);
       const top = sets.reduce((a, s) => (cmp(s.kg || 0, a) ? s.kg || 0 : a), sets[0].kg || 0);
       out.push({
-        date: w.date, wid: w.id, sets, top, v, vk: k, form: w.readiness?.level ?? null,
+        date: w.date, wid: w.id, sets, all, ss: shared, top, v, vk: k, form: w.readiness?.level ?? null,
         e1rm: Math.max(...sets.map((s) => e1rm(totalLoad({ ...v, uni: false, equip: v.equip === 'haltere' ? 'machine' : v.equip }, s.kg, bw), s.reps))),
         reps: sets.reduce((a, s) => a + s.reps, 0),
         vol: sets.reduce((a, s) => a + Math.max(0, s.kg || 0) * s.reps, 0),
@@ -229,13 +254,21 @@ export function usedMachines(db, pid) {
  * - 3 séances sans progrès (hors jours de fatigue) → décharge.
  * pace : 'debutant' | 'standard' | 'prudent'
  */
-export function suggest(db, pid, exId, vk = null, pace = db.settings?.pace || 'standard') {
+export function suggest(db, pid, exId, vk = null, pace = db.settings?.pace || 'standard', ss = null) {
   const ex = getEx(db, exId);
-  const v = vk ? normVariant(ex, Object.fromEntries(['equip', 'grip', 'width', 'uni', 'machine'].map((k, i) => [k, vk.split('|')[i] === 'u' ? true : vk.split('|')[i] || undefined]))) : normVariant(ex);
-  const H = exHistory(db, pid, exId, vk ?? vkey(v));
+  const v = vk ? normVariant(ex, Object.fromEntries(['equip', 'grip', 'width', 'uni', 'machine', 'style'].map((k, i) => [k, vk.split('|')[i] === 'u' ? true : vk.split('|')[i] || undefined]))) : normVariant(ex);
+  const H = exHistory(db, pid, exId, vk ?? vkey(v), ss);
   const inc = incFor(ex, v.equip);
   const bwEx = isBW(v);
   const kgTxt = (k) => kgLabel(v, k);
+  if (!H.length && ss != null) {
+    const o = exHistory(db, pid, exId, vk ?? vkey(v))[0];
+    if (o) {
+      return { kind: 'hold', title: 'Repère', target: o.sets.map((s) => `${kgLabel(v, s.kg || 0)}×${s.reps}`).slice(0, 3).join(' · '), plan: o.sets.map((s) => ({ kg: s.kg || 0, reps: s.reps })),
+        why: ss ? 'Première fois enchaîné avec un exo qui prend le même muscle : tu seras plus fatigué, c’est normal de faire un peu moins. Cette série de résultats aura sa propre progression.'
+          : 'Jusqu’ici, tu le faisais en superset avec un exo qui prend le même muscle. Seul, tu devrais faire un peu mieux.' };
+    }
+  }
   if (!H.length) {
     return { kind: 'new', title: 'Première fois', target: `3 × ${ex.repMin}–${ex.repMax}`, plan: null,
       why: `Choisis une charge qui te permet ${ex.repMin} à ${ex.repMax} reps propres en gardant 1–2 reps en réserve. Ce sera ta référence pour cette variante.` };
@@ -291,42 +324,122 @@ function scoreFromRatio(r, t) {
   return Math.min(5, 4 + (r - t[3]) / (t[3] * 0.25));
 }
 export const rankOf = (score) => RANKS[Math.min(4, Math.floor(score))];
+// Exos de référence : barre, haltères, poids du corps… Sur une machine ou une poulie, le poids affiché ne dit pas l'effort
+// réel (leviers, poulies) : le rang est « estimé » et plafonné à B, sauf si la machine a été calibrée.
+const FREE = new Set(['barre', 'ez', 'haltere', 'pdc', 'kb', 'smith', 'disque']);
+export const CALIB_REF = { 'p-lateral': ['p-lateral', 'haltere'], 'p-ohp': ['p-ohp', 'haltere'], 'p-curl': ['p-curl', 'haltere'], 'p-preacher': ['p-preacher', 'haltere'],
+  'p-chest-press': ['p-bench', 'haltere'], 'p-row': ['p-row', 'haltere'], 'p-seatedrow': ['p-row', 'haltere'], 'p-tbar': ['p-row', 'barre'], 'p-latpull': ['p-pullup', 'pdc'],
+  'p-dips': ['p-dips', 'pdc'], 'p-legpress': ['p-squat', 'barre'], 'p-hipthrust': ['p-hipthrust', 'barre'], 'p-pushdown': ['p-skull', 'ez'] };
+export const CAP_EST = 2.99, CAP_ISO = 3.99;
+export const calibOf = (db, pid, exId, vk) => (db.calib || []).find((c) => c.pid === pid && c.exId === exId && c.vk === vk) || null;
+export const needsCalib = (v) => !FREE.has(v.equip);
+// Rapport « charge libre équivalente / charge machine » à partir d'une série de chaque
+export function calibRatio(db, exId, v, kgM, repsM, kgF, repsF, bw) {
+  const ref = CALIB_REF[exId];
+  if (!ref) return null;
+  const m = e1rm(totalLoad(v, kgM, bw), repsM), f = e1rm(totalLoad({ equip: ref[1] }, kgF, bw), repsF);
+  const r = m > 0 && f > 0 ? f / m : null;
+  return r && r >= 0.05 && r <= 5 ? r : null;
+}
 export function strengthProfile(db, pid, bw, sex, asOf = todayISO()) {
   const sexF = sex === 'F' ? 0.65 : 1;
-  const best = {};
+  const best = {}; // muscle → exo → meilleure perf
   for (const w of db.workouts) {
     if (w.pid !== pid || w.date > asOf || daysBetween(w.date, asOf) > 120) continue;
     for (const it of w.items) {
       const ex = getEx(db, it.exId);
       const v = normVariant(ex, it.variant || {});
-      const std = ex.std?.[v.equip];
+      let std = ex.std?.[v.equip], k = 1, est = !FREE.has(v.equip);
+      if (est) {
+        const c = calibOf(db, pid, it.exId, vkey(v)), ref = c && CALIB_REF[it.exId];
+        const rs = ref && getEx(db, ref[0]).std?.[ref[1]];
+        if (rs) { std = rs; k = c.ratio; est = false; }
+      }
       if (!std) continue;
       const t = std.map((x) => x * sexF);
       for (const s of it.sets) {
-        if (!s.done || !s.reps || s.reps > 15) continue;
-        const sc = scoreFromRatio(e1rm(totalLoad(v, s.kg, bw), s.reps) / bw, t);
-        if (!best[ex.zone] || sc > best[ex.zone].score) best[ex.zone] = { score: sc, ex, v, t, date: w.date };
+        if (!s.done || !s.reps || s.reps > 15 || s.t === 'w') continue;
+        let sc = scoreFromRatio((e1rm(totalLoad(v, s.kg, bw), s.reps) * k) / bw, t);
+        sc = Math.min(sc, est ? CAP_EST : ex.iso ? CAP_ISO : 5);
+        const z = (best[ex.zone] = best[ex.zone] || {}), o = z[ex.id];
+        if (!o || sc > o.score) z[ex.id] = { score: sc, ex, v, t, k, est, date: w.date, wt: (ex.iso ? 0.5 : 1) * (est ? 0.5 : 1) };
       }
     }
   }
   const zones = ZONES.map(([z, label]) => {
-    const b = best[z];
-    if (!b) return { z, label, score: 0, rank: null };
-    const rank = rankOf(b.score);
+    const all = Object.values(best[z] || {}).sort((a, b) => b.score - a.score);
+    if (!all.length) return { z, label, score: 0, rank: null };
+    // Moyenne des 3 meilleurs exos (polyarticulaire et charge libre pèsent plus), jamais sous le meilleur exo de référence
+    const top = all.slice(0, 3), wt = top.reduce((a, x) => a + x.wt, 0);
+    const main = all.filter((x) => !x.est && !x.ex.iso)[0] || null;
+    const score = Math.max(main?.score || 0, top.reduce((a, x) => a + x.score * x.wt, 0) / wt);
+    const est = all.every((x) => x.est), b = main || all.find((x) => !x.est) || all[0];
+    const rank = rankOf(score);
     let next = null;
     const ri = RANKS.indexOf(rank);
-    if (ri < 4) {
-      const need = b.t[ri] * bw; // 1RM total nécessaire pour le rang suivant
+    if (ri < 4 && !b.est) {
+      const need = (b.t[ri] * bw) / b.k; // 1RM total nécessaire sur cet exo pour le rang suivant
       let kg = need;
       if (isBW(b.v)) kg = need - bw; // négatif = aide encore autorisée
       else if (b.v.equip === 'haltere' || b.v.uni) kg = need / 2;
-      next = { rank: RANKS[ri + 1], ex: `${b.ex.name} (${variantLabel(b.ex, b.v, true) || EQUIP[b.v.equip]})`, kg1rm: kg, assist: isBW(b.v) && kg < 0 };
+      if (!(b.ex.iso && ri >= 3)) next = { rank: RANKS[ri + 1], ex: `${b.ex.name} (${variantLabel(b.ex, b.v, true) || EQUIP[b.v.equip]})`, kg1rm: kg, assist: isBW(b.v) && kg < 0 };
     }
-    return { z, label, score: b.score, rank, ex: `${b.ex.name}`, date: b.date, next };
+    return { z, label, score, rank, est, canCal: est && all.some((x) => CALIB_REF[x.ex.id]), n: all.length, ex: b.ex.name, date: b.date, next };
   });
   const rated = zones.filter((x) => x.rank);
   const avg = rated.length ? zones.reduce((a, x) => a + x.score, 0) / zones.length : 0;
   return { zones, overall: rated.length ? rankOf(avg) : null, avg, rated: rated.length };
+}
+// Machines du profil que l'on peut calibrer (les plus récentes d'abord)
+export function calibratable(db, pid) {
+  const out = new Map();
+  for (const w of [...db.workouts].filter((x) => x.pid === pid).sort((a, b) => b.date.localeCompare(a.date))) {
+    for (const it of w.items) {
+      const ex = getEx(db, it.exId), v = normVariant(ex, it.variant || {}), vk = vkey(v), key = it.exId + '#' + vk;
+      if (!CALIB_REF[it.exId] || !needsCalib(v) || out.has(key)) continue;
+      const H = exHistory(db, pid, it.exId, vk);
+      if (H.length) out.set(key, { exId: it.exId, ex, v, vk, best: H.flatMap((x) => x.sets).filter((s) => s.reps <= 15).sort((a, b) => e1rm(b.kg || 0, b.reps) - e1rm(a.kg || 0, a.reps))[0] || H[0].sets[0], calib: calibOf(db, pid, it.exId, vk) });
+    }
+  }
+  return [...out.values()];
+}
+
+// ---------- Séances types ----------
+const PULL_EX = new Set(['p-reardelt', 'p-facepull', 'p-shrug']);
+export const KINDS = { push: 'Push', pull: 'Pull', legs: 'Jambes', upper: 'Haut du corps', full: 'Full body' };
+export const KIND_SUB = { push: 'Pecs, épaules, triceps', pull: 'Dos, biceps, arrière d’épaule', legs: 'Quadris, ischios, mollets', upper: 'Push et pull mélangés', full: 'Haut et bas du corps' };
+export function workoutKind(db, w) {
+  const n = { push: 0, pull: 0, legs: 0 };
+  for (const it of w.items) {
+    const z = zoneOf(getEx(db, it.exId)), k = effSets(it.sets) || it.sets.length;
+    if (PULL_EX.has(it.exId)) n.pull += k;
+    else if (['pecs', 'epaules', 'triceps'].includes(z)) n.push += k;
+    else if (['dos', 'biceps'].includes(z)) n.pull += k;
+    else if (['quadris', 'ischios', 'mollets'].includes(z)) n.legs += k;
+  }
+  const tot = n.push + n.pull + n.legs;
+  if (!tot) return null;
+  for (const k of ['push', 'pull', 'legs']) if (n[k] / tot >= 0.65) return k;
+  return n.legs / tot < 0.2 ? 'upper' : 'full';
+}
+// Modèle d'une séance type : exos présents dans au moins la moitié des 4 dernières du même genre
+export function kindTemplates(db, pid) {
+  const by = {};
+  for (const w of db.workouts.filter((x) => x.pid === pid).sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start)) {
+    const k = workoutKind(db, w);
+    if (k && (by[k] = by[k] || []).length < 4) by[k].push(w);
+  }
+  return Object.keys(KINDS).filter((k) => by[k]).map((kind) => {
+    const ws = by[kind], m = new Map();
+    ws.forEach((w, wi) => w.items.forEach((it, i) => {
+      const o = m.get(it.exId) || { it, n: new Set(), pos: 0, wi };
+      if (!o.n.has(wi)) { o.n.add(wi); o.pos += i / Math.max(1, w.items.length); }
+      m.set(it.exId, o);
+    }));
+    const need = ws.length < 3 ? 1 : 2;
+    const items = [...m.values()].filter((o) => o.n.size >= need && !(ws.length < 3 && o.wi > 0 && o.n.size < 2)).sort((a, b) => a.pos / a.n.size - b.pos / b.n.size).map((o) => o.it);
+    return { kind, last: ws[0].date, count: ws.length, items: items.length ? items : ws[0].items };
+  });
 }
 
 // ---------- Volume hebdo par muscle ----------
@@ -339,7 +452,7 @@ export function weeklyVolume(db, pid, ws) {
     for (const it of w.items) {
       const ex = getEx(db, it.exId);
       const z = zoneOf(ex);
-      const n = it.sets.filter((s) => s.done).length;
+      const n = effSets(it.sets);
       if (z) sets[z] = (sets[z] || 0) + n;
       for (const z2 of ex.sec || []) if (z2 !== z) sets[z2] = (sets[z2] || 0) + n / 2; // muscle secondaire = ½ série
     }

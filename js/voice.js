@@ -33,6 +33,7 @@ export function wordsToDigits(t) {
 const SYN = [
   ['p-bench', ['developpe couche', 'dev couche', 'dc', 'bench', 'bench press', 'couche']],
   ['p-incline-db', ['developpe incline', 'dev incline', 'incline', 'developpe couche incline', 'dev couche incline']],
+  ['p-chest-press', ['presse pectoraux', 'presse pecs', 'chest press', 'wide chest press', 'wide press', 'developpe machine', 'developpe couche machine', 'dev couche machine']],
   ['p-pecdeck', ['pec deck', 'peck deck', 'butterfly', 'ecarte', 'ecartes', 'ecarte couche', 'ecarte poulie', 'poulie vis a vis']],
   ['p-dips', ['dips', 'dip']],
   ['p-pushup-incl', ['pompes inclinees', 'pompe inclinee']],

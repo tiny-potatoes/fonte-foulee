@@ -1,6 +1,6 @@
 // Stockage local (localStorage) avec chiffrement optionnel AES-GCM 256.
 // Aucune donnée n'est envoyée à un serveur : tout reste sur le téléphone.
-import { MUSCLES, EQUIP, GRIPS, WIDTHS, LEGACY, MEASURES, COLORS, OLD_COLORS, SPRINT_TYPES, STARTS, FORM_TAGS, ALL_ZONES, RUN_KINDS } from './logic.js';
+import { MUSCLES, EQUIP, GRIPS, WIDTHS, STYLES, LEGACY, MEASURES, COLORS, OLD_COLORS, SPRINT_TYPES, STARTS, FORM_TAGS, ALL_ZONES, RUN_KINDS } from './logic.js';
 import { IDS as FOOD_IDS, QUESTIONS as FOOD_Q } from './nutri.js';
 
 const KP = 'ff:data', KE = 'ff:enc', KC = 'ff:corrupt';
@@ -10,7 +10,7 @@ let db = null, key = null, salt = null, chain = Promise.resolve();
 const st = () => { try { return window.localStorage; } catch { return null; } };
 export const defaultDb = () => ({
   v: 1, profiles: [], active: null, weights: [], measures: [], customEx: [], exPrefs: {},
-  workouts: [], activeWorkout: null, sprints: [], coachLog: [], bigPlans: [], debriefs: [],
+  workouts: [], activeWorkout: null, sprints: [], coachLog: [], bigPlans: [], debriefs: [], calib: [],
   meta: { updatedAt: 0, syncedAt: 0 },
   settings: { rest: 90, aiKey: '', accessCode: '', aiModel: 'claude-sonnet-5-5', askFeel: true, pace: 'standard', prefill: 'prog', tutoDone: false,
     achSeen: null, achLog: [], notifSeenAt: 0, bigTone: 'tacleur', theme: 'auto', bands: [], bigAnim: true, notifAsk: false, lastExport: 0, voice: false },
@@ -101,7 +101,7 @@ const oneOf = (v, list, def) => (list.includes(v) ? v : def);
 function cleanSet(s) {
   if (!s || typeof s !== 'object') return null;
   const band = str(s.band, 24).trim();
-  return { kg: num(s.kg, -300, 1000), reps: int(s.reps, 0, 1000), rpe: num(s.rpe, 5, 10), done: s.done === true, ...(band ? { band } : {}) };
+  return { kg: num(s.kg, -300, 1000), reps: int(s.reps, 0, 1000), rpe: num(s.rpe, 5, 10), done: s.done === true, ...(band ? { band } : {}), ...(s.t === 'w' || s.t === 'd' ? { t: s.t } : {}) };
 }
 function cleanReady(r) {
   const level = int(r?.level, 1, 5);
@@ -123,11 +123,13 @@ function cleanVariant(v) {
   if (EQUIP[v.equip]) o.equip = v.equip;
   if (GRIPS[v.grip]) o.grip = v.grip;
   if (WIDTHS[v.width]) o.width = v.width;
+  if (STYLES[v.style]) o.style = v.style;
   if (v.uni === true) o.uni = true;
   const m = str(v.machine, 40).trim();
   if (m) o.machine = m;
   return o;
 }
+const pressMove = (exId, equip, width) => (equip !== 'machine' ? null : exId === 'p-incline-db' ? 'inclinee' : exId === 'p-bench' ? (width === 'large' ? 'wide' : 'horizontale') : null);
 function cleanWorkout(w) {
   if (!w || typeof w !== 'object') return null;
   const i = id(w.id), pid = id(w.pid), d = date(w.date);
@@ -145,6 +147,9 @@ function cleanWorkout(w) {
       let exId = ex, variant = cleanVariant(it.variant);
       if (uniLegacy.has(exId) && !it.variant) variant.uni = true;
       if (LEGACY[exId]) { variant = { ...LEGACY[exId][1], ...variant }; exId = LEGACY[exId][0]; }
+      // v2.0 : développé couché / incliné « machine » → Presse pectoraux
+      const mv = pressMove(exId, variant.equip, variant.width);
+      if (mv) { exId = 'p-chest-press'; variant.style = mv; delete variant.width; }
       const note = str(it.note, 300).trim();
       let sets = arr(it.sets, cleanSet, 50);
       // v1.8 : « lesté » et « assisté » → poids du corps avec charge signée (+ lest, − aide)
@@ -226,7 +231,7 @@ export function sanitize(o) {
   }, 300);
   if (o.exPrefs && typeof o.exPrefs === 'object') {
     uniLegacy = new Set(Object.keys(o.exPrefs).filter((k) => o.exPrefs[k]?.load === 'bras'));
-    for (const k of Object.keys(o.exPrefs).slice(0, 300)) if (id(k)) { const c = cleanPresetPrefs(o.exPrefs[k]); if (Object.keys(c).length) d.exPrefs[k] = c; }
+    for (const k of Object.keys(o.exPrefs).slice(0, 300)) if (id(k)) { const c = cleanPresetPrefs(o.exPrefs[k]); if ((k === 'p-bench' || k === 'p-incline-db') && c.equips) c.equips = c.equips.filter((x) => x !== 'machine'); if (Object.keys(c).length) d.exPrefs[k] = c; }
   }
   // l'ancienne préférence « par bras » des exos perso aussi
   for (const e of Array.isArray(o.customEx) ? o.customEx : []) if (e?.load === 'bras' && id(e.id)) uniLegacy.add(e.id);
@@ -263,14 +268,21 @@ export function sanitize(o) {
     return item ? { t: t.t, at, item } : null;
   }, 500);
   d.bigPlans = arr(o.bigPlans, (b) => {
-    const pid = id(b?.pid), exId = id(b?.exId), wid = id(b?.wid), dt = date(b?.date);
+    const pid = id(b?.pid), wid = id(b?.wid), dt = date(b?.date);
+    let exId = id(b?.exId);
     let vk = typeof b?.vk === 'string' && b.vk.length <= 120 ? b.vk : null;
     if (!pid || !exId || !wid || !dt || vk == null) return null;
     const neg = vk.startsWith('assiste|');
     if (neg || vk.startsWith('lest|')) vk = 'pdc|' + vk.split('|').slice(1).join('|');
+    const f = vk.split('|'), mv = pressMove(exId, f[0], f[2]);
+    if (mv) { exId = 'p-chest-press'; vk = [f[0], '', '', f[3] || '', f[4] || '', mv].join('|'); }
     const sets = arr(b.sets, (x) => { const kg = num(x?.kg, -300, 1000), reps = int(x?.reps, 1, 100); return kg == null || !reps ? null : { kg: neg ? -Math.abs(kg) : kg, reps }; }, 10);
     return sets.length ? { pid, exId, wid, vk, date: dt, sets, note: str(b.note, 300) } : null;
   }, 300);
+  d.calib = arr(o.calib, (c) => {
+    const pid = id(c?.pid), exId = id(c?.exId), dt = date(c?.date), ratio = num(c?.ratio, 0.05, 5);
+    return pid && exId && dt && ratio && typeof c.vk === 'string' && c.vk.length <= 120 ? { pid, exId, vk: c.vk, ratio, date: dt } : null;
+  }, 100);
   d.debriefs = arr(o.debriefs, (x) => {
     const pid = id(x?.pid), wid = id(x?.wid), dt = date(x?.date);
     return pid && wid && dt ? { pid, wid, date: dt, a: str(x.a, 20000) } : null;

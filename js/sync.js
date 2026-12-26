@@ -1,6 +1,6 @@
 // Sauvegarde cloud chiffrée via le relais du Big (Cloudflare KV).
 // Les données sont chiffrées SUR LE TÉLÉPHONE (AES-256-GCM) avec une clé dérivée de ton code perso :
-// Cloudflare ne stocke qu'un bloc illisible. Ton lien perso (#acces=CODE) suffit pour tout récupérer ailleurs.
+// le stockage Cloudflare ne contient qu'un bloc illisible sans ce code. Ton lien perso (#acces=CODE) suffit pour tout récupérer ailleurs.
 import { BIG_PROXY_URL } from './config.js';
 import { b64e, b64d } from './store.js';
 
@@ -34,6 +34,7 @@ async function call(method, code, body) {
   if (r.status === 404) return null;
   if (r.status === 501) throw new Error('Sauvegarde cloud pas encore activée sur le relais (KV « SYNC »).');
   if (r.status === 401) throw new Error('Code d’accès refusé.');
+  if (r.status === 429) throw new Error('Trop d’envois : la sauvegarde reprendra plus tard.');
   if (!r.ok) throw new Error(`Erreur de synchro (${r.status})`);
   return r.json();
 }

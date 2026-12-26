@@ -31,14 +31,14 @@ export function xpLedger(db, pid) {
     if (e.t === 'w') {
       const w = e.x;
       add('Séance terminée', 50);
-      const sets = w.items.reduce((a, it) => a + it.sets.filter((s) => s.done).length, 0);
+      const sets = w.items.reduce((a, it) => a + X.effSets(it.sets), 0);
       add('Séries validées', Math.min(sets, 25) * 4);
       let prs = 0, gains = 0;
       for (const it of w.items) {
         const ex = X.getEx(db, it.exId);
         const v = X.normVariant(ex, it.variant || {});
         const k = it.exId + '#' + X.vkey(v);
-        const now = Math.max(0, ...it.sets.filter((s) => s.done && s.reps).map((s) => X.e1rm(X.totalLoad(v, s.kg, bw), s.reps)));
+        const now = Math.max(0, ...it.sets.filter((s) => s.done && s.reps && X.isWork(s)).map((s) => X.e1rm(X.totalLoad(v, s.kg, bw), s.reps)));
         if (!now) continue;
         if (best[k] != null) { if (now > best[k] * 1.005) prs++; else if (now >= best[k] * 0.98) gains++; }
         best[k] = Math.max(best[k] || 0, now);
@@ -46,7 +46,7 @@ export function xpLedger(db, pid) {
       add(`Record${prs > 1 ? 's' : ''} battu${prs > 1 ? 's' : ''} (${prs})`, prs * 25);
       // Jambes : bonus (séance la plus dure, la plus souvent zappée)
       const zs = {};
-      for (const it of w.items) { const z = X.zoneOf(X.getEx(db, it.exId)); if (z) zs[z] = (zs[z] || 0) + it.sets.filter((s) => s.done).length; }
+      for (const it of w.items) { const z = X.zoneOf(X.getEx(db, it.exId)); if (z) zs[z] = (zs[z] || 0) + X.effSets(it.sets); }
       const legSets = LEG_ZONES.reduce((a, z) => a + (zs[z] || 0), 0);
       if (legSets >= 6) add('Bonus jambes', 25 + Math.min(legSets, 15) * 3);
       else if (legSets) add('Bonus jambes', legSets * 3);
@@ -105,7 +105,7 @@ export function achievements(db, pid) {
   const R = db.sprints.filter((s) => s.pid === pid && s.status === 'done');
   const n = W.length + R.length;
   let tonnage = 0;
-  for (const w of W) for (const it of w.items) for (const s of it.sets) if (s.done) tonnage += Math.max(0, s.kg || 0) * (s.reps || 0);
+  for (const w of W) for (const it of w.items) for (const s of it.sets) if (s.done && s.t !== 'w') tonnage += Math.max(0, s.kg || 0) * (s.reps || 0);
   const km = R.reduce((a, s) => a + runKm(s), 0);
   const led = xpLedger(db, pid);
   const prs = led.some((e) => e.parts.some((p) => p[0].startsWith('Record')));
