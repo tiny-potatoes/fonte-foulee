@@ -139,7 +139,8 @@ export function debriefQuestion(db, w) {
   const prev = previousComparable(db, w);
   const algo = w.items.map((it, idx) => {
     const ex = L.getEx(db, it.exId), v = L.itemVariant(db, it), sg = L.suggest(db, w.pid, it.exId, L.vkey(v), undefined, L.sharedSuperset(db, w.items, idx));
-    return `- id "${ex.id}" · ${exLabel(db, it)} · fourchette ${ex.repMin}-${ex.repMax} reps · incrément ${fmt(L.incFor(ex, v.equip), 2)} kg → ${sg.title} : ${sg.target}`;
+    const nw = L.exHistory(db, w.pid, it.exId, L.vkey(v))[0], late = nw && nw.wid !== w.id ? ` [déjà refait depuis, le ${nw.date} : la proposition part de cette séance plus récente]` : '';
+    return `- id "${ex.id}" · ${exLabel(db, it)} · fourchette ${ex.repMin}-${ex.repMax} reps · incrément ${fmt(L.incFor(ex, v.equip), 2)} kg → ${sg.title} : ${sg.target}${late}`;
   }).join('\n');
   return `TÂCHE : fais le bilan de la séance que je viens de terminer et prépare précisément la prochaine.
 

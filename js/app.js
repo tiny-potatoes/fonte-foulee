@@ -14,7 +14,7 @@ import * as N from './nutri.js';
 import * as P from './push.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 const root = document.getElementById('app');
 let db = null;
 const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
@@ -645,8 +645,14 @@ function openKind(k) {
     Btn('Démarrer', () => { const items = k.items.filter((_, i) => !off.has(i)); if (!items.length) return toast('Garde au moins un exercice'); createWorkout({ name: L.KINDS[k.kind], items }); }, 'primary wide', 'play'),
   ], { full: true });
 }
-function bigPlanFor(pid, exId, vk) {
-  const H = L.exHistory(db, pid, exId, vk);
+// Pendant la saisie d'une séance passée, on ne voit que les séances faites AVANT elle : sinon l'objectif et la
+// « dernière fois » viendraient de séances plus récentes.
+function histDb() {
+  const w = db.activeWorkout;
+  return w?.past ? { ...db, workouts: db.workouts.filter((x) => x.date < w.date || (x.date === w.date && x.start < w.start)) } : db;
+}
+function bigPlanFor(pid, exId, vk, d = db) {
+  const H = L.exHistory(d, pid, exId, vk);
   const bp = H.length && db.bigPlans.find((b) => b.pid === pid && b.exId === exId && b.vk === vk);
   return bp && bp.wid === H[0].wid ? bp : null; // seulement s'il a été fait après ta DERNIÈRE séance de cette variante
 }
@@ -661,13 +667,13 @@ function fillPlan(it, plan) {
   for (const s of it.sets) { if (!L.isWork(s)) continue; const q = plan[k++]; if (!s.done) { s.kg = q?.kg ?? null; s.reps = q?.reps ?? null; } }
 }
 function planSets(pid, exId, n, vk, mode = db.activeWorkout?.mode || db.settings.prefill, ss = false) {
-  const Ha = L.exHistory(db, pid, exId, vk), Hc = Ha.filter((x) => x.ss === ss), H = Hc.length ? Hc : Ha;
+  const d = histDb(), Ha = L.exHistory(d, pid, exId, vk), Hc = Ha.filter((x) => x.ss === ss), H = Hc.length ? Hc : Ha;
   const count = n || H[0]?.sets.length || 3;
   const empty = () => Array.from({ length: count }, () => ({ kg: null, reps: null, rpe: null, done: false }));
   if (mode === 'free') return empty();
-  const bp = Hc.length || !Ha.length ? bigPlanFor(pid, exId, vk) : null;
+  const bp = Hc.length || !Ha.length ? bigPlanFor(pid, exId, vk, d) : null;
   if (bp) return bp.sets.map((s) => ({ kg: s.kg, reps: s.reps, rpe: null, done: false }));
-  const sg = L.suggest(db, pid, exId, vk, undefined, ss);
+  const sg = L.suggest(d, pid, exId, vk, undefined, ss);
   if (sg.plan) return sg.plan.map((s) => ({ kg: s.kg, reps: s.reps, rpe: null, done: false }));
   return empty();
 }
@@ -740,10 +746,10 @@ function ExerciseCard(p, w, it, idx) {
   const ex = L.getEx(db, it.exId);
   const v = vOf(it), vk = L.vkey(v);
   const ss = L.sharedSuperset(db, w.items, idx);
-  const sg = L.suggest(db, p.id, it.exId, vk, undefined, ss);
-  const Hall = L.exHistory(db, p.id, it.exId, vk);
+  const d = histDb(), sg = L.suggest(d, p.id, it.exId, vk, undefined, ss);
+  const Hall = L.exHistory(d, p.id, it.exId, vk);
   const Hs = Hall.filter((x) => x.ss === ss), H = Hs.length ? Hs : Hall; // même contexte (superset ou non) d'abord
-  const best = Hall.length ? Math.max(...Hall.map((x) => x.e1rm)) : 0;
+  const best = L.bestE1rm(db, p.id, it.exId, vk); // record : sur tout l'historique
   const doneN = it.sets.filter((s) => s.done).length;
   const changeVariant = () => openVariantSheet(ex, v, (nv) => {
     it.variant = nv;
@@ -759,7 +765,7 @@ function ExerciseCard(p, w, it, idx) {
       w.items.length > 1 ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Déplacer l’exercice', onclick: () => openReorder(w, idx) }, icon('grip')) : null,
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Options de l’exercice', onclick: () => exerciseMenu(w, idx) }, icon('dots'))),
     (() => {
-      const bp = bigPlanFor(p.id, it.exId, vk);
+      const bp = bigPlanFor(p.id, it.exId, vk, d);
       return SuggestionCompact(bp ? { kind: 'big', title: 'Plan du Big', target: planTarget(bp.sets, vOf(it)), why: bp.note || 'Préparé par le Big à la fin de ta dernière séance.', algo: sg } : sg, it.exId + vk);
     })(),
     h('div', { class: 'sets' },
@@ -1600,6 +1606,7 @@ async function runDebrief(w) {
     const { md, plans } = C.parseDebrief(a, db, w);
     db.debriefs = [{ pid: w.pid, wid: w.id, date: todayISO(), a: md.slice(0, 20000) }, ...db.debriefs.filter((d) => d.wid !== w.id)].slice(0, 30);
     for (const pl of plans) {
+      if (L.exHistory(db, w.pid, pl.exId, pl.vk)[0]?.wid !== w.id) continue; // refait depuis : le plan le plus récent reste
       db.bigPlans = db.bigPlans.filter((b) => !(b.pid === w.pid && b.exId === pl.exId && b.vk === pl.vk));
       db.bigPlans.push({ pid: w.pid, exId: pl.exId, vk: pl.vk, wid: w.id, date: todayISO(), sets: pl.sets, note: pl.note });
     }

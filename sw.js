@@ -1,5 +1,5 @@
 // Service worker : fonctionnement hors-ligne. N'intercepte QUE les fichiers du site (jamais l'API).
-const CACHE = 'fonte-v2.1.0';
+const CACHE = 'fonte-v2.1.1';
 const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/push.js', 'js/exercises.js', 'js/game.js', 'js/voice.js', 'js/mic.js', 'js/mic-worklet.js', 'js/nutri.js', 'js/imgs.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/big.webp'];
 
