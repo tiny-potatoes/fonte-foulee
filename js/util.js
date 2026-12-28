@@ -58,6 +58,7 @@ const ICONS = {
   download: ['M12 4v11M7 10l5 5 5-5M5 20h14'],
   upload: ['M12 15V4M7 9l5-5 5 5M5 20h14'],
   timer: [circ(12, 13, 8), 'M12 9v4l2.5 2M9.5 2h5'],
+  grip: [circ(9, 6, 1.1), circ(15, 6, 1.1), circ(9, 12, 1.1), circ(15, 12, 1.1), circ(9, 18, 1.1), circ(15, 18, 1.1)],
   dots: [circ(5, 12, 1.2), circ(12, 12, 1.2), circ(19, 12, 1.2)],
   flag: ['M5 21V4M5 4h11l-2 4 2 4H5'],
   edit: ['M4 20h4L19 9l-4-4L4 16z', 'M13 7l4 4'],

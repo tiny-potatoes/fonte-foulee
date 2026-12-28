@@ -285,7 +285,7 @@ export function sanitize(o) {
   }, 100);
   d.debriefs = arr(o.debriefs, (x) => {
     const pid = id(x?.pid), wid = id(x?.wid), dt = date(x?.date);
-    return pid && wid && dt ? { pid, wid, date: dt, a: str(x.a, 20000) } : null;
+    return pid && wid && dt ? { pid, wid, date: dt, a: str(x.a, 20000), ...(x.old === true ? { old: true } : {}) } : null;
   }, 40);
   d.meta = { updatedAt: num(o.meta?.updatedAt, 0, 1e14) ?? 0, syncedAt: num(o.meta?.syncedAt, 0, 1e14) ?? 0 };
   d.coachLog = arr(o.coachLog, (c) => {

@@ -1,4 +1,4 @@
-import { IMGS, THUMB_GRID, BIG_GRID } from './imgs.js';
+import { IMGS, THUMB_GRID } from './imgs.js';
 import { isoToDate, h, icon, todayISO, fmt, fmtSigned, fmtDate, fmtDateLong, relDay, daysBetween, addDays, parseNum, fmtDur, fmtRest,
   uid, norm, toast, download, sleep } from './util.js';
 import * as S from './store.js';
@@ -14,7 +14,7 @@ import * as N from './nutri.js';
 import * as P from './push.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const root = document.getElementById('app');
 let db = null;
 const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
@@ -117,10 +117,55 @@ function imgKey(ex, v) {
 function ExoImg(ex, v, big = false) {
   const k = imgKey(ex, v);
   if (!k) return big ? null : h('span', { class: 'exo-img none' }, icon('dumbbell', 24));
-  const [i, sheet, j] = IMGS[k], g = big ? { ...BIG_GRID, url: `img/exos-${sheet}.webp`, n: j } : { ...THUMB_GRID, url: 'img/exos-mini.webp', n: i };
-  const c = g.n % g.cols, r = Math.floor(g.n / g.cols), rows = big ? BIG_GRID.rows[sheet] : THUMB_GRID.rows;
-  return h('span', { class: 'exo-img' + (big ? ' big' : ''), role: big ? 'img' : null, 'aria-hidden': big ? null : 'true', 'aria-label': big ? `${ex.name}, muscle travaillé en rouge` : null,
+  const i = IMGS[k], g = big ? { cols: 2, rows: 2, url: `img/exos-hd${Math.floor(i / 4) + 1}.webp`, n: i % 4 } : { ...THUMB_GRID, url: 'img/exos-mini.webp', n: i };
+  const c = g.n % g.cols, r = Math.floor(g.n / g.cols), rows = g.rows;
+  return h(big ? 'button' : 'span', { class: 'exo-img' + (big ? ' big' : ''), type: big ? 'button' : null, 'aria-hidden': big ? null : 'true', 'aria-label': big ? `${ex.name}, muscle travaillé en rouge. Toucher pour agrandir` : null, onclick: big ? () => openZoom(ex, v) : null,
     style: { backgroundImage: `url("${g.url}")`, backgroundSize: `${g.cols * 100}% ${rows * 100}%`, backgroundPosition: `${g.cols > 1 ? (c / (g.cols - 1)) * 100 : 0}% ${rows > 1 ? (r / (rows - 1)) * 100 : 0}%` } });
+}
+// Image en grand : pincer pour zoomer, glisser, double-toucher
+function openZoom(ex, v) {
+  const pic = ExoImg(ex, v, true);
+  if (!pic) return;
+  const im = h('div', { class: 'zoom-img', role: 'img', 'aria-label': ex.name });
+  im.style.backgroundImage = pic.style.backgroundImage; im.style.backgroundSize = pic.style.backgroundSize; im.style.backgroundPosition = pic.style.backgroundPosition;
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const box = h('div', { class: 'zoom-box' }, im);
+  const ov = h('div', { class: 'zoom', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${ex.name} en grand` }, h('button', { class: 'icon-btn zoom-x', type: 'button', 'aria-label': 'Fermer', onclick: () => close() }, icon('x', 22)), box, h('p', { class: 'zoom-cap' }, ex.name));
+  function close() { ov.remove(); document.removeEventListener('keydown', onKey); }
+  document.addEventListener('keydown', onKey);
+  document.body.append(ov);
+  const base = Math.min(box.clientWidth, box.clientHeight);
+  let z = 1, x = 0, y = 0, last = 0, moved = false;
+  const P = new Map();
+  const draw = () => {
+    const w = base * z, mx = Math.max(0, (w - box.clientWidth) / 2), my = Math.max(0, (w - box.clientHeight) / 2);
+    x = Math.max(-mx, Math.min(mx, x)); y = Math.max(-my, Math.min(my, y));
+    im.style.width = im.style.height = `${w}px`;
+    im.style.transform = `translate(${x}px, ${y}px)`;
+  };
+  // zoom autour d'un point de l'écran (relatif au centre)
+  const zoomAt = (nz, cx, cy) => { nz = Math.max(1, Math.min(5, nz)); const k = nz / z; x = cx - (cx - x) * k; y = cy - (cy - y) * k; z = nz; draw(); };
+  const rel = (e) => { const r = box.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2]; };
+  box.addEventListener('pointerdown', (e) => { P.set(e.pointerId, rel(e)); moved = P.size > 1; try { box.setPointerCapture(e.pointerId); } catch { /* */ } });
+  box.addEventListener('pointermove', (e) => {
+    if (!P.has(e.pointerId)) return;
+    const a = P.get(e.pointerId), b = rel(e), o = [...P.entries()].find(([k]) => k !== e.pointerId)?.[1];
+    if (o) {
+      const d0 = Math.hypot(a[0] - o[0], a[1] - o[1]) || 1, d1 = Math.hypot(b[0] - o[0], b[1] - o[1]);
+      x += (b[0] - a[0]) / 2; y += (b[1] - a[1]) / 2;
+      zoomAt(z * (d1 / d0), (b[0] + o[0]) / 2, (b[1] + o[1]) / 2);
+    } else { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 2) moved = true; x += b[0] - a[0]; y += b[1] - a[1]; draw(); }
+    P.set(e.pointerId, b);
+  });
+  const up = (e) => {
+    P.delete(e.pointerId);
+    if (P.size || e.type === 'pointercancel') return;
+    if (!moved) { const t = Date.now(), [cx, cy] = rel(e); if (t - last < 320) { zoomAt(z > 1.2 ? 1 : 2.6, cx, cy); last = 0; } else last = t; }
+  };
+  box.addEventListener('pointerup', up);
+  box.addEventListener('pointercancel', up);
+  box.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(z * (e.deltaY < 0 ? 1.15 : 0.87), ...rel(e)); }, { passive: false });
+  draw();
 }
 function Row({ ic, tone, title, sub, right, onclick, img }) {
   return h('button', { class: 'row' + (img ? ' with-img' : ''), onclick, type: 'button' },
@@ -711,6 +756,7 @@ function ExerciseCard(p, w, it, idx) {
       h('div', { class: 'ex-title' }, h('h3', {}, ex.name),
         h('button', { class: 'variant-btn', type: 'button', onclick: changeVariant }, L.variantLabel(ex, v) || L.EQUIP[v.equip], icon('edit', 13)),
         h('p', { class: 'muted small' }, `${ex.repMin}–${ex.repMax} reps${ss ? ' · progression « superset »' : ''}`)),
+      w.items.length > 1 ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Déplacer l’exercice', onclick: () => openReorder(w, idx) }, icon('grip')) : null,
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Options de l’exercice', onclick: () => exerciseMenu(w, idx) }, icon('dots'))),
     (() => {
       const bp = bigPlanFor(p.id, it.exId, vk);
@@ -780,7 +826,7 @@ function Suggestion(sg, last) {
 }
 // Glisser le numéro de série pour réordonner (toucher simple = ressenti).
 let dragJustEnded = false;
-function attachSetDrag(handle, it, si) {
+function attachSetDrag(handle, it, si, done = render) {
   let y0 = 0, dragging = false, row = null, rowH = 50, pid = null;
   handle.addEventListener('pointerdown', (e) => { y0 = e.clientY; dragging = false; pid = e.pointerId; row = handle.closest('.set-row'); rowH = (row?.offsetHeight || 44) + 6; });
   handle.addEventListener('pointermove', (e) => {
@@ -796,7 +842,7 @@ function attachSetDrag(handle, it, si) {
     const to = Math.max(0, Math.min(it.sets.length - 1, si + Math.round((e.clientY - y0) / rowH)));
     dragging = false; dragJustEnded = true; setTimeout(() => { dragJustEnded = false; }, 60);
     if (to !== si) { const [m] = it.sets.splice(si, 1); it.sets.splice(to, 0, m); save(); navigator.vibrate?.(15); }
-    render();
+    done();
   };
   handle.addEventListener('pointerup', end);
   handle.addEventListener('pointercancel', end);
@@ -804,7 +850,7 @@ function attachSetDrag(handle, it, si) {
 // Charge courte : « 40 », « +10 », « −15 », « PDC »
 const kgShort = (v, k) => (L.isBW(v) ? (k > 0 ? `+${fmt(k, 2)}` : k < 0 ? `−${fmt(-k, 2)}` : 'PDC') : fmt(k || 0, 2));
 // Poids du corps : bouton + (lest) / − (aide : élastique, machine) et valeur sans signe
-function BWLoad(s, si) {
+function BWLoad(s, si, done = render) {
   const neg = s.kg < 0 || (s.kg == null && s.neg) || (s.kg === 0 && s.neg);
   const inp = numInput(s.kg == null ? '' : Math.abs(s.kg), (e) => {
     const n = parseNum(e.target.value);
@@ -814,20 +860,20 @@ function BWLoad(s, si) {
   }, { class: 'num', placeholder: '0', 'aria-label': `${neg ? 'Aide' : 'Lest'} en kg, série ${si + 1}` });
   const sign = h('button', { class: 'bw-sign' + (neg ? ' neg' : ''), type: 'button', 'aria-label': neg ? 'Assisté (aide). Toucher pour passer en lesté' : 'Lesté. Toucher pour passer en assisté',
     onclick: () => {
-      if (!neg && db.settings.bands.length) return openBandPicker(s);
+      if (!neg && db.settings.bands.length) return openBandPicker(s, done);
       s.neg = !neg;
       if (s.kg != null) s.kg = s.neg ? -Math.abs(s.kg) : Math.abs(s.kg);
       delete s.band;
-      save(); render();
+      save(); done();
     } }, neg ? '−' : '+');
   return h('div', { class: 'bw-load' + (neg ? ' neg' : '') }, sign, inp, s.band ? h('span', { class: 'bw-band' }, s.band) : null);
 }
-function openBandPicker(s) {
+function openBandPicker(s, done = render) {
   const sh = openSheet('Aide pour cette série', () => [
     h('p', { class: 'hint' }, 'Choisis ton élastique, ou entre l’aide en kg (machine de tractions assistées…).'),
     h('div', { class: 'list' }, db.settings.bands.map((b) => Row({ ic: 'link', tone: 'blue', title: b.name, sub: `aide ≈ ${fmt(b.kg, 1)} kg`,
-      onclick: () => { s.kg = -b.kg; s.band = b.name; s.neg = true; save(); closeSheet(sh); render(); } }))),
-    Btn('Aide en kg', () => { s.neg = true; if (s.kg != null) s.kg = -Math.abs(s.kg); delete s.band; save(); closeSheet(sh); render(); }, 'ghost wide', 'edit'),
+      onclick: () => { s.kg = -b.kg; s.band = b.name; s.neg = true; save(); closeSheet(sh); done(); } }))),
+    Btn('Aide en kg', () => { s.neg = true; if (s.kg != null) s.kg = -Math.abs(s.kg); delete s.band; save(); closeSheet(sh); done(); }, 'ghost wide', 'edit'),
   ]);
 }
 function SetRow(ex, it, s, si, best, prev, v) {
@@ -874,17 +920,17 @@ const FEEL = [
 const feelLabel = (v) => { const f = FEEL.find((x) => x[0] === v); return f ? `${f[1]} (${f[4]} en réserve)` : undefined; };
 const rirToRpe = (r) => (r >= 4 ? 6 : r === 3 ? 7 : r === 2 ? 8 : r === 1 ? 9 : 10);
 const SET_TYPES = { w: 'Échauffement', d: 'Dégressive' };
-function openFeel(set, auto = false) {
+function openFeel(set, auto = false, done = render) {
   const sh = openSheet('Comment tu te sens ?', () => [
-    Seg([['', 'Normale'], ['w', 'Échauffement'], ['d', 'Dégressive']], set.t || '', (t) => { if (t) set.t = t; else delete set.t; save(); render(); sh.refresh(); }),
+    Seg([['', 'Normale'], ['w', 'Échauffement'], ['d', 'Dégressive']], set.t || '', (t) => { if (t) set.t = t; else delete set.t; save(); done(); sh.refresh(); }),
     h('p', { class: 'hint' }, set.t === 'w' ? 'Échauffement : noté, mais ne compte ni dans le volume, ni dans les records, ni dans ta progression.' : set.t === 'd' ? 'Dégressive : la descente compte avec la série juste avant, pour une seule série effective. Ton prochain objectif ne change pas.'
       : 'Ton ressenti juste après la série aide l’appli (et le Big) à savoir s’il faut monter la charge ou consolider.'),
     set.t === 'w' ? Btn('OK', () => closeSheet(sh), 'primary wide', 'check') : h('div', { class: 'feel-list' }, FEEL.map(([v, lab, , why, rir]) => h('button', { class: 'feel-opt f' + v + (set.rpe === v ? ' on' : ''), type: 'button',
-      onclick: () => { set.rpe = v; save(); closeSheet(sh); render(); } }, h('span', { class: 'feel-dot' }), h('span', { class: 'feel-txt' }, h('strong', {}, lab), h('small', {}, why)),
+      onclick: () => { set.rpe = v; save(); closeSheet(sh); done(); } }, h('span', { class: 'feel-dot' }), h('span', { class: 'feel-txt' }, h('strong', {}, lab), h('small', {}, why)),
       h('span', { class: 'feel-rir', 'aria-label': `${rir} reps en réserve` }, rir, h('small', {}, 'RIR'))))),
     set.t === 'w' ? null : h('p', { class: 'hint' }, 'RIR = reps en réserve : combien tu aurais encore pu en faire.'),
     h('div', { class: 'row2' },
-      set.rpe != null ? Btn('Effacer', () => { set.rpe = null; save(); closeSheet(sh); render(); }, 'ghost') : Btn(auto ? 'Passer' : 'Annuler', () => closeSheet(sh), 'ghost'),
+      set.rpe != null ? Btn('Effacer', () => { set.rpe = null; save(); closeSheet(sh); done(); }, 'ghost') : Btn(auto ? 'Passer' : 'Annuler', () => closeSheet(sh), 'ghost'),
       auto ? Btn('Ne plus demander', () => { db.settings.askFeel = false; save(); closeSheet(sh); toast('Réactivable dans les réglages'); }, 'ghost muted-btn') : null),
   ]);
 }
@@ -892,13 +938,13 @@ function lastNote(pid, exId) {
   for (const w of mine(db.workouts).sort(byDateDesc)) for (const it of w.items) if (it.exId === exId && it.note) return it.note;
   return null;
 }
-function editNote(it) {
+function editNote(it, done = render) {
   const f = { v: it.note || '' };
   openSheet('Note sur l’exercice', (sh) => {
     const ta = h('textarea', { class: 'input', rows: 4, maxLength: 300, value: f.v, placeholder: 'ex. siège cran 4, prise pouce sous la barre, gêne au coude gauche…', oninput: (e) => { f.v = e.target.value; } });
     setTimeout(() => ta.focus(), 80);
     return [ta, h('p', { class: 'hint' }, 'Visible dans l’historique, rappelée à la prochaine séance, et lue par le Big.'),
-      Btn('Enregistrer', () => { const v = f.v.trim().slice(0, 300); if (v) it.note = v; else delete it.note; save(); closeSheet(sh); render(); }, 'primary wide', 'check')];
+      Btn('Enregistrer', () => { const v = f.v.trim().slice(0, 300); if (v) it.note = v; else delete it.note; save(); closeSheet(sh); done(); }, 'primary wide', 'check')];
   });
 }
 // =============================================================== Mode vocal
@@ -1329,8 +1375,7 @@ function exerciseMenu(w, idx) {
     idx < w.items.length - 1 && !(it.group && w.items[idx + 1].group === it.group) ? Row({ ic: 'link', tone: 'lime', title: 'Enchaîner avec l’exo suivant (superset)',
       onclick: () => { const g = it.group || w.items[idx + 1].group || Math.random().toString(36).slice(2, 8); it.group = g; w.items[idx + 1].group = g; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
     it.group ? Row({ ic: 'x', title: 'Sortir du superset', onclick: () => { delete it.group; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
-    idx > 0 ? Row({ ic: 'up', title: 'Monter', onclick: () => { delete it.group; [w.items[idx - 1], w.items[idx]] = [w.items[idx], w.items[idx - 1]]; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
-    idx < w.items.length - 1 ? Row({ ic: 'down', title: 'Descendre', onclick: () => { delete it.group; [w.items[idx + 1], w.items[idx]] = [w.items[idx], w.items[idx + 1]]; cleanGroups(w); save(); closeSheet(sh); render(); } }) : null,
+    w.items.length > 1 ? Row({ ic: 'grip', title: 'Déplacer dans la séance', onclick: () => { closeSheet(sh); openReorder(w); } }) : null,
     Row({ ic: 'calendar', title: 'Historique de l’exercice', onclick: () => { closeSheet(sh); openExerciseDetail(it.exId, vkOf(it)); } }),
     Row({ ic: 'edit', title: 'Modifier l’exercice (nom, matériels, prises)', onclick: () => { closeSheet(sh); openExerciseEditor(it.exId); } }),
     Row({ ic: 'trash', tone: 'red', title: 'Retirer de la séance', onclick: () => { w.items.splice(idx, 1); cleanGroups(w); save(); closeSheet(sh); render(); } }))]);
@@ -1355,6 +1400,46 @@ function addSuperset(p, w, idx) {
     nx.sets = planSets(p.id, exId, it.sets.filter(L.isWork).length, L.vkey(v), undefined, L.sharedSuperset(db, w.items, at));
     save(); render();
   });
+}
+// Réordonner les exos en glissant. Un superset bouge en bloc ; on peut aussi changer l'ordre à l'intérieur.
+function openReorder(w, focus = -1, done = render) {
+  const sh = openSheet('Ordre des exercices', () => {
+    const blocks = [];
+    w.items.forEach((it) => { const b = blocks.at(-1); if (b && it.group && b[0].group === it.group) b.push(it); else blocks.push([it]); });
+    const put = (bl) => { w.items.splice(0, w.items.length, ...bl.flat()); cleanGroups(w); save(); done(); sh.refresh(); };
+    const move = (i, to) => { to = Math.max(0, Math.min(blocks.length - 1, to)); if (to === i) return sh.refresh(); const [m] = blocks.splice(i, 1); blocks.splice(to, 0, m); navigator.vibrate?.(15); put(blocks); };
+    return [
+      h('p', { class: 'hint' }, 'Maintiens la poignée et glisse. Un superset se déplace en bloc.'),
+      h('div', { class: 'reorder' }, blocks.map((b, i) => {
+        const ex = L.getEx(db, b[0].exId);
+        const grip = h('button', { class: 'grip', type: 'button', 'aria-label': `Déplacer ${b.map((x) => L.getEx(db, x.exId).name).join(' et ')}, position ${i + 1} sur ${blocks.length}. Flèches haut et bas au clavier`,
+          onkeydown: (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); move(i, i + (e.key === 'ArrowUp' ? -1 : 1)); } } }, icon('grip', 22));
+        const row = h('div', { class: 're-row' + (b.some((x) => w.items.indexOf(x) === focus) ? ' on' : '') }, ExoImg(ex, vOf(b[0])),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, b.map((x) => L.getEx(db, x.exId).name).join(' + ')),
+            h('span', { class: 'row-sub' }, b.length > 1 ? groupName(b.length) : L.variantLabel(ex, vOf(b[0]), true) || ex.muscle)),
+          b.length > 1 ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Inverser l’ordre dans le superset', onclick: () => { blocks[i] = [...b.slice(1), b[0]]; put(blocks); } }, icon('repeat', 18)) : null, grip);
+        attachBlockDrag(grip, row, i, blocks.length, move);
+        return row;
+      })),
+      Btn('OK', () => closeSheet(sh), 'primary wide', 'check'),
+    ];
+  });
+}
+function attachBlockDrag(handle, row, i, n, move) {
+  let y0 = 0, H = 74, pid = null, to = i;
+  const shift = () => [...row.parentElement.children].forEach((r, k) => { if (r === row) return; r.style.transform = k > i && k <= to ? `translateY(${-H}px)` : k < i && k >= to ? `translateY(${H}px)` : ''; });
+  handle.addEventListener('pointerdown', (e) => { y0 = e.clientY; pid = e.pointerId; to = i; H = row.offsetHeight + 8; try { handle.setPointerCapture(pid); } catch { /* */ } row.classList.add('dragging'); e.preventDefault(); });
+  handle.addEventListener('pointermove', (e) => {
+    if (pid !== e.pointerId) return;
+    e.preventDefault();
+    const dy = Math.max(-H * i, Math.min(H * (n - 1 - i), e.clientY - y0));
+    row.style.transform = `translateY(${dy}px)`;
+    const t = Math.max(0, Math.min(n - 1, i + Math.round(dy / H)));
+    if (t !== to) { to = t; shift(); navigator.vibrate?.(8); }
+  });
+  const end = (e) => { if (pid !== e.pointerId) return; pid = null; row.classList.remove('dragging'); move(i, e.type === 'pointercancel' ? i : to); };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
 }
 const groupName = (n) => (n === 2 ? 'Superset' : n === 3 ? 'Triset' : 'Circuit');
 // Regroupe visuellement les cartes d'un même superset.
@@ -1536,6 +1621,7 @@ function DebriefCard(w, full = false) {
       h('div', {}, h('strong', {}, 'Bilan · ' + (w.name || 'Séance')), h('p', { class: 'muted small' }, relDay(w.date) + (plans.length ? ' · prochaine séance prête' : '')))),
     st?.status === 'loading' ? h('p', { class: 'big-loading' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Le Big analyse ta séance…') : null,
     st?.status === 'error' ? [h('p', { class: 'warn' }, icon('info', 16), ' ', st.err), Btn('Réessayer', () => runDebrief(w), 'ghost wide', 'sparkles')] : null,
+    d?.old && !st ? [h('p', { class: 'warn' }, icon('info', 16), ' Bilan fait avant ta modification : les chiffres ont changé.'), bigReady() ? Btn('Refaire le bilan (1 question)', () => runDebrief(w), 'ghost wide', 'sparkles') : null] : null,
     md,
     md && !full ? h('button', { class: 'link small', type: 'button', onclick: () => openSheet('Bilan du Big', () => [DebriefCard(w, true)], { full: true }) }, 'Lire tout le bilan') : null,
     !d && !st ? (bigReady() ? Btn('Demander le bilan au Big', () => runDebrief(w), 'ghost wide', 'sparkles') : h('p', { class: 'hint' }, 'Connecte le Big pour recevoir un bilan après chaque séance.')) : null,
@@ -1551,10 +1637,128 @@ function openWorkoutDetail(w) {
       h('p', { class: 'sets-inline' }, it.sets.filter((s) => s.done).map((s) => h('span', { class: 'pill' + (s.t ? ' soft' : '') }, `${s.t ? SET_TYPES[s.t] + ' ' : ''}${s.band ? 'élastique ' + s.band : L.kgLabel(vOf(it), s.kg)} × ${s.reps}${s.rpe ? ` · ${feelLabel(s.rpe)}` : ''}`))),
       it.note ? h('p', { class: 'ex-note old' }, icon('edit', 13), it.note) : null)),
     w.notes ? h('div', { class: 'card tight' }, h('p', { class: 'label' }, 'Note de séance'), h('p', {}, w.notes)) : null,
+    Btn('Modifier la séance', () => { closeSheet(sh); openEditWorkout(w); }, 'ghost wide', 'edit'),
     h('div', { class: 'row2 mt' },
       Btn('Supprimer', async () => { if (await confirmSheet('Mettre cette séance à la corbeille ? Tu pourras la restaurer pendant 30 jours (Réglages → Corbeille).', 'Supprimer', true)) { toTrash('w', w); closeSheet(sh); render(); } }, 'danger-ghost', 'trash'),
       (db.activeWorkout ? null : Btn('Refaire', () => createWorkout(w), 'primary', 'play'))),
   ]);
+}
+// ---------- Modifier une séance déjà faite (on travaille sur une copie) ----------
+function openEditWorkout(w0) {
+  const w = JSON.parse(JSON.stringify(w0));
+  w.items.forEach((it) => { it.variant = vOf(it); it.from = { exId: it.exId, vk: vkOf(it) }; it.sets = it.sets.filter((s) => s.done); });
+  const f = { dur: w.end ? Math.max(1, Math.round((w.end - w.start) / 60000)) : 60, all: false };
+  const sig = () => JSON.stringify([w.name, w.date, f.dur, w.notes, w.items]);
+  const s0 = sig();
+  let ok = false;
+  const re = () => sh.refresh();
+  const sh = openSheet('Modifier la séance', () => {
+    const moved = w.items.filter((it) => it.from && (it.from.exId !== it.exId || it.from.vk !== vkOf(it)));
+    const others = moved.reduce((a, it) => a + L.countHistory(db, w.pid, it.from, w.id), 0);
+    return [
+      Field('Nom', h('input', { class: 'input', value: w.name, maxLength: 60, oninput: (e) => { w.name = e.target.value; } })),
+      h('div', { class: 'row2' },
+        Field('Date', h('input', { class: 'input', type: 'date', value: w.date, max: todayISO(), onchange: (e) => { w.date = e.target.value; } })),
+        Field('Durée (min)', numInput(f.dur, (e) => { f.dur = parseNum(e.target.value); }))),
+      w.items.map((it, i) => {
+        const ex = L.getEx(db, it.exId), v = vOf(it);
+        return h('div', { class: 'card tight edit-ex' },
+          h('div', { class: 'ex-head' }, ExoImg(ex, v),
+            h('div', { class: 'ex-title' }, h('h3', {}, ex.name),
+              L.hasOptions(ex) ? h('button', { class: 'variant-btn', type: 'button', onclick: () => openVariantSheet(ex, v, (nv) => { it.variant = nv; re(); }, { cta: 'Valider' }) }, L.variantLabel(ex, v) || L.EQUIP[v.equip], icon('edit', 13)) : null,
+              it.group ? h('p', { class: 'muted small' }, 'superset') : null),
+            h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Retirer ${ex.name}`, onclick: () => { w.items.splice(i, 1); cleanGroups(w); re(); } }, icon('trash', 18))),
+          h('div', { class: 'sets' }, it.sets.map((s, si) => {
+            const nb = it.sets.slice(0, si + 1).filter(L.isWork).length, fe = FEEL.find((x) => x[0] === s.rpe);
+            const idx = h('button', { class: 'idx-btn' + (s.t ? ' t-' + s.t : '') + (fe && s.t !== 'w' ? ' f' + fe[0] : ''), type: 'button', 'aria-label': `Série ${si + 1} : type et ressenti`, onclick: () => { if (!dragJustEnded) openFeel(s, false, re); } }, s.t === 'w' ? 'É' : s.t === 'd' ? 'D' : String(nb));
+            if (it.sets.length > 1) attachSetDrag(idx, it, si, re);
+            return h('div', { class: 'set-row edit' }, idx,
+              L.isBW(v) ? BWLoad(s, si, re) : numInput(s.kg, (e) => { s.kg = parseNum(e.target.value); }, { class: 'num', placeholder: '0', 'aria-label': `Charge série ${si + 1}` }),
+              h('input', { class: 'num', inputMode: 'numeric', value: s.reps ?? '', placeholder: 'reps', autocomplete: 'off', 'aria-label': `Répétitions série ${si + 1}`, oninput: (e) => { const n = parseNum(e.target.value); s.reps = n == null ? null : Math.max(0, Math.round(n)); } }),
+              h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Supprimer la série ${si + 1}`, onclick: () => { it.sets.splice(si, 1); re(); } }, icon('x', 16)));
+          })),
+          h('p', { class: 'hint' }, `${L.loadShort(v)} · reps`),
+          h('div', { class: 'ex-actions' },
+            Btn('Série', () => { const pr = it.sets.at(-1); it.sets.push({ kg: pr?.kg ?? null, reps: pr?.reps ?? null, rpe: null, done: true, ...(pr?.band ? { band: pr.band } : {}) }); re(); }, 'small ghost', 'plus'),
+            Btn('Changer d’exo', () => openExercisePicker((exId, nv) => { it.exId = exId; it.variant = nv; re(); }, { title: 'Remplacer par…', cta: 'Remplacer' }), 'small ghost', 'repeat'),
+            Btn(it.note ? 'Modifier la note' : 'Note', () => editNote(it, re), 'small ghost', 'edit')),
+          it.note ? h('p', { class: 'ex-note old' }, icon('edit', 13), it.note) : null);
+      }),
+      h('div', { class: 'row2' },
+        Btn('Ajouter un exo', () => openExercisePicker((exId, v) => { w.items.push({ exId, variant: v, sets: [{ kg: null, reps: null, rpe: null, done: true }] }); re(); }), 'ghost', 'plus'),
+        w.items.length > 1 ? Btn('Ordre', () => openReorder(w, -1, re), 'ghost', 'grip') : null),
+      Field('Note de séance', h('textarea', { class: 'input', rows: 2, maxLength: 1000, value: w.notes || '', oninput: (e) => { w.notes = e.target.value; } })),
+      moved.length && others ? h('div', { class: 'card tight toggle-row' },
+        h('div', {}, h('strong', {}, 'Corriger aussi les autres séances'), h('p', { class: 'muted small' }, `${moved.map((it) => { const e0 = L.getEx(db, it.from.exId), e1 = L.getEx(db, it.exId); return e0.id === e1.id ? `${e1.name} → ${L.variantLabel(e1, vOf(it), true)}` : `${e0.name} → ${e1.name}`; }).join(', ')} : ${others} autre${others > 1 ? 's' : ''} fois`)),
+        h('button', { class: 'switch' + (f.all ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(f.all), 'aria-label': 'Corriger aussi les autres séances', onclick: () => { f.all = !f.all; re(); } }, h('span', {}))) : null,
+      h('div', { class: 'row2 mt' }, Btn('Annuler', () => closeSheet(sh), 'ghost'), Btn('Enregistrer', saveIt, 'primary', 'check')),
+    ];
+  }, { full: true, onClose: () => { if (!ok && sig() !== s0) toast('Modifications non enregistrées', '', { label: 'Reprendre', fn: () => openEditWorkout.resume(w0, w, f) }); } });
+  function saveIt() {
+    const items = w.items.map((it) => ({ ...it, sets: it.sets.filter((s) => s.reps > 0).map((s) => ({ ...s, kg: s.kg ?? 0, done: true })) })).filter((it) => it.sets.length);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(w.date) || w.date > todayISO()) return toast('Choisis une date passée');
+    if (!items.length) return toast('Garde au moins une série avec des reps');
+    const cur = db.workouts.find((x) => x.id === w.id);
+    if (!cur) return toast('Cette séance n’existe plus');
+    const undo = histSnapshot(), before = gameSnapshot(w.pid);
+    const moves = f.all ? items.filter((it) => it.from && (it.from.exId !== it.exId || it.from.vk !== vkOf(it))).map((it) => [it.from, { exId: it.exId, variant: vOf(it) }]) : [];
+    // même heure, nouvelle date
+    const t = new Date(cur.start), d = new Date(`${w.date}T00:00`);
+    d.setHours(t.getHours(), t.getMinutes(), t.getSeconds());
+    const next = { ...cur, name: w.name.trim() || 'Séance', date: w.date, notes: w.notes || '', start: d.getTime(), end: d.getTime() + Math.max(1, Math.min(600, Math.round(f.dur || 60))) * 60000,
+      items: items.map(({ from, ...it }) => it) };
+    cleanGroups(next);
+    db.workouts = db.workouts.map((x) => (x.id === w.id ? next : x));
+    // Le Big : son bilan parlait des anciens chiffres, son plan partait des anciennes séries
+    if (JSON.stringify(cur.items) !== JSON.stringify(next.items)) {
+      db.bigPlans = db.bigPlans.filter((b) => b.wid !== w.id);
+      const g = db.debriefs.find((x) => x.wid === w.id);
+      if (g) g.old = true;
+    }
+    let n = 0;
+    for (const [a, b] of moves) n += L.moveHistory(db, w.pid, a, b);
+    ok = true; closeSheet(sh);
+    logProgress(w.pid, before, gameSnapshot(w.pid));
+    save(); render();
+    toast(n ? `Séance modifiée, ${n} autre${n > 1 ? 's' : ''} corrigée${n > 1 ? 's' : ''}` : 'Séance modifiée', '', { label: 'Annuler', fn: () => { histRestore(undo); toast('Modification annulée'); } });
+  }
+  return { w, f, re };
+}
+openEditWorkout.resume = (w0, w, f) => { const e = openEditWorkout(w0); Object.assign(e.w, w); Object.assign(e.f, f); e.re(); };
+const HIST_KEYS = ['workouts', 'activeWorkout', 'bigPlans', 'debriefs', 'calib', 'customEx', 'exPrefs'];
+const histSnapshot = () => JSON.stringify(Object.fromEntries(HIST_KEYS.map((k) => [k, db[k]])));
+function histRestore(j) { const o = JSON.parse(j); for (const k of HIST_KEYS) db[k] = o[k]; save(); render(); }
+// Fusionner : toutes les performances d'un exo (ou d'une variante) passent sur un autre
+function openMerge(exId, vk0 = null) {
+  const pid = me().id, ex = L.getEx(db, exId);
+  const vks = [...new Map(L.exHistory(db, pid, exId).map((x) => [x.vk, x.v])).entries()];
+  const st = { vk: vks.length > 1 ? vk0 : null, to: null, del: ex.custom };
+  const sh = openSheet('Déplacer les performances', () => {
+    const n = L.countHistory(db, pid, { exId, vk: st.vk }), te = st.to && L.getEx(db, st.to.exId);
+    const cur = st.vk ? vks.find(([k]) => k === st.vk)?.[1] : vks[0]?.[1] || L.normVariant(ex);
+    const bwMix = te && L.isBW(cur) !== L.isBW(st.to.variant), same = te && st.to.exId === exId && (st.vk ?? vks[0]?.[0]) === L.vkey(st.to.variant) && (st.vk != null || vks.length < 2);
+    return [
+      h('p', { class: 'muted' }, 'Utile si tu as créé un exo en double, ou noté tes séries sur la mauvaise machine.'),
+      h('p', { class: 'label' }, 'De'),
+      h('div', { class: 'list' }, h('div', { class: 'row with-img static' }, ExoImg(ex, cur), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, ex.name), h('span', { class: 'row-sub' }, `${n} séance${n > 1 ? 's' : ''}`)))),
+      vks.length > 1 ? Chips([['', 'Toutes les variantes'], ...vks.map(([k, v]) => [k, L.variantLabel(ex, v, true) || L.EQUIP[v.equip]])], st.vk || '', (k) => { st.vk = k || null; sh.refresh(); }, 'wrap') : null,
+      h('p', { class: 'label' }, 'Vers'),
+      h('div', { class: 'list' }, te ? Row({ img: ExoImg(te, st.to.variant), title: te.name, sub: L.variantLabel(te, st.to.variant) || te.muscle, onclick: choose }) : Row({ ic: 'plus', tone: 'lime', title: 'Choisir l’exercice', onclick: choose })),
+      bwMix ? h('p', { class: 'warn' }, icon('info', 16), ' L’un des deux est au poids du corps : les charges seront lues autrement (lest ou aide). Vérifie après.') : null,
+      ex.custom && st.vk == null ? h('div', { class: 'card tight toggle-row' }, h('div', {}, h('strong', {}, `Supprimer ensuite « ${ex.name} »`), h('p', { class: 'muted small' }, 'L’exo vide disparaît de ta liste')),
+        h('button', { class: 'switch' + (st.del ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(st.del), 'aria-label': `Supprimer ensuite ${ex.name}`, onclick: () => { st.del = !st.del; sh.refresh(); } }, h('span', {}))) : null,
+      Btn('Déplacer', () => {
+        if (!st.to) return toast('Choisis l’exercice d’arrivée');
+        if (same) return toast('C’est déjà le même exercice');
+        const undo = histSnapshot(), before = gameSnapshot(pid), m = L.moveHistory(db, pid, { exId, vk: st.vk }, st.to);
+        if (ex.custom && st.del && st.vk == null && st.to.exId !== exId && !db.workouts.some((w) => w.items.some((i) => i.exId === exId))) db.customEx = db.customEx.filter((x) => x.id !== exId);
+        logProgress(pid, before, gameSnapshot(pid));
+        save(); closeAllSheets(); render();
+        toast(`${m} séance${m > 1 ? 's' : ''} déplacée${m > 1 ? 's' : ''} vers ${te.name}`, '', { label: 'Annuler', fn: () => { histRestore(undo); toast('Déplacement annulé'); } });
+      }, 'primary wide', 'check'),
+    ];
+  });
+  function choose() { openExercisePicker((id, v) => { st.to = { exId: id, variant: v }; sh.refresh(); }, { title: 'Déplacer vers…', cta: 'Choisir' }); }
 }
 const equipsTxt = (ex) => ex.equips.map((e) => L.EQUIP[e].toLowerCase()).join(', ');
 // Dans un groupe musculaire : isolation d'abord, puis polyarticulaires, puis exos où ce muscle est secondaire
@@ -1596,14 +1800,14 @@ function Records(p) {
     sub: `${L.variantLabel(L.getEx(db, it.exId), vOf(it), true) || L.EQUIP[vOf(it).equip]} · ${fmtDate(b.date)}`,
     right: h('span', { class: 'big-num' }, fmt(b.e1rm), h('small', {}, ' kg')), onclick: () => openExerciseDetail(it.exId, vkOf(it)) })));
 }
-function openExercisePicker(onPick) {
+function openExercisePicker(onPick, opts = {}) {
   let q = '', m = 'Tous';
   const pid = me().id;
   const listEl = h('div', { class: 'list' });
   const pick = (e) => {
     closeSheet(sh);
     const v0 = L.lastVariant(db, pid, e.id);
-    L.hasOptions(e) ? openVariantSheet(e, v0, (v) => onPick(e.id, v)) : onPick(e.id, v0);
+    L.hasOptions(e) ? openVariantSheet(e, v0, (v) => onPick(e.id, v), opts) : onPick(e.id, v0);
   };
   const fill = () => {
     const nq = norm(q);
@@ -1616,7 +1820,7 @@ function openExercisePicker(onPick) {
   let chips;
   const mkChips = () => Chips([['Tous', 'Tous'], ...L.MUSCLES.map((x) => [x, x])], m, (v) => { m = v; const n = mkChips(); chips.replaceWith(n); chips = n; fill(); }, 'scroll');
   chips = mkChips();
-  const sh = openSheet('Ajouter un exercice', () => [
+  const sh = openSheet(opts.title || 'Ajouter un exercice', () => [
     h('input', { class: 'input search', type: 'search', placeholder: 'Rechercher…', value: q, oninput: (e) => { q = e.target.value; fill(); }, autocomplete: 'off' }),
     chips, listEl, Btn('Créer un exercice personnalisé', () => { closeSheet(sh); openCustomExercise('', onPick); }, 'ghost wide dashed', 'plus'),
   ], { full: true });
@@ -1747,6 +1951,7 @@ function openExerciseDetail(exId, vk0 = null) {
           h('span', {}, x.sets.map((s) => `${s.band || kgShort(x.v, s.kg)}×${s.reps}`).join(' · ') + (x.ss ? ' (superset)' : ''), vks.length > 1 ? h('small', { class: 'muted' }, L.variantLabel(ex, x.v, true)) : null),
           L.isTired(x.form) ? h('span', { class: 'tag yellow' }, 'fatigué') : null)))) : null,
       Btn('Modifier l’exercice', () => { closeSheet(sh); openExerciseEditor(exId); }, 'ghost wide', 'edit'),
+      all.length ? Btn('Déplacer les performances vers un autre exo', () => openMerge(exId, vk), 'ghost wide', 'repeat') : null,
       h('details', { class: 'card tight' }, h('summary', {}, 'Réglages avancés (facultatif)'),
         h('div', { class: 'stack' }, ProgFields(e),
           Btn('Enregistrer', () => {
@@ -2864,6 +3069,7 @@ async function setupUpdates() {
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) safeReload(); });
     const check = () => reg.update().catch(() => {});
+    navigator.serviceWorker.ready.then((r) => setTimeout(() => r.active?.postMessage('images'), 4000)).catch(() => {});
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') check();
       else if (pendingReload) location.reload();

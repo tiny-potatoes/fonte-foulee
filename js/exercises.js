@@ -68,7 +68,7 @@ export const PRESETS = [
     std: { machine: [0.6, 0.85, 1.15, 1.45], barre: [0.6, 0.85, 1.15, 1.45] } }),
   F('pullover', 'Pull-over', 'Dos', 'dos', ['haltere', 'poulie', 'machine'], 10, 15, { uni: false, sec: ['pecs'], inc: { haltere: 2 } }),
   F('lumbar', 'Extension lombaire', 'Dos', 'dos', ['pdc', 'disque', 'haltere', 'kb', 'machine'], 10, 15, { uni: false, sec: ['ischios'] }),
-  F('seatedrow', 'Tirage horizontal', 'Dos', 'dos', ['poulie', 'machine'], 8, 12, { grips: ALLG, widths: true, sec: ['biceps'],
+  F('seatedrow', 'Tirage horizontal', 'Dos', 'dos', ['poulie', 'machine'], 8, 12, { grips: ['neutre', 'pronation', 'supination'], widths: true, sec: ['biceps'],
     std: { poulie: [0.8, 1.1, 1.4, 1.75], machine: [0.8, 1.1, 1.4, 1.75] } }),
   F('deadlift', 'Soulevé de terre', 'Dos', 'dos', ['barre'], 3, 6, { uni: false, sec: ['ischios', 'quadris'], inc: { barre: 5 }, std: { barre: [1.25, 1.75, 2.25, 2.75] } }),
   F('shrug', 'Shrugs (trapèzes)', 'Dos', 'dos', ['barre', 'haltere', 'machine', 'smith'], 10, 15),
@@ -402,6 +402,38 @@ export function calibratable(db, pid) {
     }
   }
   return [...out.values()];
+}
+
+// ---------- Déplacer des performances d'un exo (ou d'une variante) vers un autre ----------
+// from = { exId, vk|null (toutes les variantes) } ; to = { exId, variant }. Rend le nombre de séances touchées.
+export function countHistory(db, pid, from, exceptWid = null) {
+  return db.workouts.filter((w) => w.pid === pid && w.id !== exceptWid && w.items.some((it) => it.exId === from.exId && (from.vk == null || itemVkey(db, it) === from.vk))).length;
+}
+export function moveHistory(db, pid, from, to) {
+  const ex = getEx(db, to.exId), v = normVariant(ex, to.variant || {}), tvk = vkey(v);
+  if (from.exId === to.exId && from.vk === tvk) return 0;
+  const hit = (it) => it.exId === from.exId && (from.vk == null || itemVkey(db, it) === from.vk);
+  let n = 0;
+  for (const w of [...db.workouts, ...(db.activeWorkout ? [db.activeWorkout] : [])]) {
+    if (w.pid !== pid || !w.items.some(hit)) continue;
+    if (w !== db.activeWorkout) n++;
+    const out = [];
+    for (const it of w.items) {
+      const m = hit(it) ? { ...it, exId: to.exId, variant: { ...v } } : it;
+      const twin = out.find((x) => x.exId === m.exId && itemVkey(db, x) === itemVkey(db, m) && (hit(it) || x.moved));
+      if (hit(it)) m.moved = true;
+      if (twin) { twin.sets = [...twin.sets, ...m.sets]; if (m.note) twin.note = [twin.note, m.note].filter(Boolean).join(' · ').slice(0, 300); } else out.push(m);
+    }
+    out.forEach((it, i) => { delete it.moved; if (it.group && out[i - 1]?.group !== it.group && out[i + 1]?.group !== it.group) delete it.group; });
+    w.items = out;
+  }
+  // Plans du Big et calibrations de l'ancienne variante : ils ne correspondent plus
+  const old = (b) => b.pid === pid && b.exId === from.exId && (from.vk == null || b.vk === from.vk);
+  db.bigPlans = db.bigPlans.filter((b) => !old(b));
+  const cal = (db.calib || []).filter(old);
+  db.calib = (db.calib || []).filter((c) => !old(c));
+  if (cal.length === 1 && needsCalib(v) && String(CALIB_REF[to.exId]) === String(CALIB_REF[from.exId]) && !calibOf(db, pid, to.exId, tvk)) db.calib.push({ ...cal[0], exId: to.exId, vk: tvk });
+  return n;
 }
 
 // ---------- Séances types ----------
