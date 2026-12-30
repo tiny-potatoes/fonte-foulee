@@ -16,10 +16,10 @@ import * as N from './nutri.js';
 import * as P from './push.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const root = document.getElementById('app');
 let db = null;
-const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
+const ui = { tab: 'home', muscuSub: 'lvl', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
 const TABS = [['home', 'Accueil', 'home'], ['muscu', 'Fonte', 'dumbbell'], ['sprint', 'Foulée', 'shoe'], ['corps', 'Corps', 'scale'], ['coach', 'Le Big', 'big']];
 const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -85,6 +85,8 @@ let syncTimer = 0, syncBusy = false, syncErr = '', syncChecked = false, lastChec
 const save = () => { if (db) db.meta.updatedAt = Date.now(); S.save(); scheduleSync(); folderSoon(); };
 
 // =============================================================== Composants
+// Icônes en 3D (barre du bas, raccourcis de l'accueil)
+const Ic3 = (n, cls = '') => h('img', { src: `icons/i3-${n}.webp`, alt: '', class: 'ic3 ' + cls, width: 72, height: 72, decoding: 'async' });
 const PageHead = (title, sub, action) => h('div', { class: 'page-head' },
   h('div', {}, h('h1', {}, title), sub ? h('p', { class: 'muted' }, sub) : null), action || null);
 const Section = (title, action, ...kids) => h('section', { class: 'section' },
@@ -109,11 +111,25 @@ const numInput = (value, oninput, extra = {}) => h('input', { class: 'input', in
 const IMG_ALT = { 'row-machine': 'seatedrow-machine', 'row-poulie': 'seatedrow-poulie', 'row-kb': 'row-haltere', 'tbar-barre': 'tbar-machine', 'latpull-machine': 'latpull-poulie', 'calf-smith': 'calf-machine', 'shrug-smith': 'shrug-barre',
   'shrug-machine': 'shrug-haltere', 'rdl-smith': 'rdl-barre', 'rdl-kb': 'rdl-haltere', 'skull-barre': 'skull-ez', 'preacher-barre': 'preacher-ez', 'curl-machine': 'preacher-machine', 'inclcurl-poulie': 'inclcurl-haltere', 'pullover-machine': 'pullover-poulie',
   'bulgarian-smith': 'bulgarian-barre', 'lunge-smith': 'lunge-barre', 'bulgarian-kb': 'bulgarian-haltere', 'lunge-kb': 'lunge-haltere', 'hipthrust-smith': 'hipthrust-barre', 'hipthrust-machine': 'hipthrust-barre' };
+// Images propres à une prise (main ou accessoire différent)
+function gripImg(k, v) {
+  const g = v?.grip, w = v?.width;
+  const n = k === 'latpull-poulie' ? (g === 'neutre' ? 'latpull-neutre' : g === 'supination' ? 'latpull-supi' : w === 'serree' ? 'latpull-serree' : null)
+    : k === 'pullup-pdc' ? (g === 'neutre' ? 'pullup-neutre' : g === 'supination' ? 'pullup-supi' : null)
+    : k === 'seatedrow-poulie' ? (g === 'supination' ? 'seatedrow-supi' : g === 'pronation' || w === 'large' ? 'seatedrow-large' : null)
+    : k === 'tbar-machine' ? (g === 'pronation' ? 'tbar-prona' : null)
+    : k === 'pushdown-poulie' ? (g === 'neutre' ? 'pushdown-corde' : g === 'supination' ? 'pushdown-supi' : null)
+    : k === 'curl-poulie' ? (g === 'neutre' ? 'curl-corde' : null) : null;
+  return n && IMGS[n] != null ? n : null;
+}
+// Nom courant d'une variante : un curl prise neutre s'appelle un curl marteau
+const exName = (ex, v) => (ex.id === 'p-curl' && v?.grip === 'neutre' && ['haltere', 'poulie'].includes(v.equip) ? 'Curl marteau' : ex.name);
 function imgKey(ex, v) {
   if (!ex || ex.custom || !ex.id.startsWith('p-')) return null;
   const id = ex.id.slice(2), e = v?.equip || ex.equip;
   let k = id === 'chest-press' ? `chest-press-${v?.style || 'horizontale'}` : id === 'legcurl' && v?.style !== 'couche' ? 'legcurl-machine-assis' : id === 'curl' && e === 'haltere' && v?.grip === 'neutre' ? 'curl-marteau' : `${id}-${e}`;
   k = IMG_ALT[k] || k;
+  k = gripImg(k, v) || k;
   return IMGS[k] != null ? k : Object.keys(IMGS).find((x) => x.startsWith(id + '-') && ex.equips.some((q) => x === `${id}-${q}`)) || null;
 }
 // Peint l'image du bon personnage : tout de suite si la planche suffit, sinon dès que l'assemblage est prêt
@@ -286,12 +302,12 @@ function render() {
   const V = views[ui.tab] || Home;
   root.replaceChildren(
     h('header', { class: 'top' },
-      h('div', { class: 'brand' }, Logo(26), h('span', {}, APP_NAME)),
+      h('div', { class: 'brand' }, Logo(26), ui.tab === 'home' ? h('span', {}, APP_NAME) : h('span', { class: 'brand-page' }, TABS.find((t) => t[0] === ui.tab)?.[1] || APP_NAME)),
       h('div', { class: 'top-right' }, BellBtn(p),
         h('button', { class: 'avatar', type: 'button', style: { '--c': p.color }, 'aria-label': 'Profil et réglages', onclick: openSettings }, p.name.charAt(0).toUpperCase()))),
     h('main', { class: 'view', dataset: { tab: ui.tab } }, V(p)),
     h('nav', { class: 'tabs' }, TABS.map(([id, lab, ic]) => h('button', { class: 'tab' + (ui.tab === id ? ' on' : ''), dataset: { t: id }, type: 'button',
-      'aria-current': ui.tab === id ? 'page' : null, onclick: () => go(id) }, ic === 'big' ? BigAv('tab-av') : icon(ic, 23), h('span', {}, lab)))),
+      'aria-current': ui.tab === id ? 'page' : null, onclick: () => go(id) }, ic === 'big' ? BigAv('tab-av') : Ic3(ic, 'tab-3d'), h('span', {}, lab)))),
   );
   if (!restEl.isConnected) document.body.append(restEl);
 }
@@ -341,7 +357,7 @@ function Home(p) {
   const lastM = mine(db.measures).sort(byDate).at(-1);
   const active = db.activeWorkout && db.activeWorkout.pid === p.id;
   const Tile = (ic, title, sub, tone, onclick) => h('button', { class: 'qa ' + tone, type: 'button', onclick, 'aria-label': `${title} : ${sub}` },
-    h('span', { class: 'qa-ic' }, icon(ic, 22)), h('span', { class: 'qa-lab' }, title));
+    h('span', { class: 'qa-ic' }, Ic3(ic)), h('span', { class: 'qa-lab' }, title));
   const cw = carnetDue(p);
   return [
     h('section', { class: 'hello' }, h('p', { class: 'eyebrow' }, fmtDateLong(today)), h('h1', {}, `Salut ${p.name}`)),
@@ -443,8 +459,8 @@ function openAchievements() {
 }
 function Recent() {
   const items = [
-    ...mine(db.workouts).map((w) => ({ date: w.date, start: w.start, el: () => Row({ ic: 'dumbbell', tone: 'lime', title: w.name || 'Séance',
-      sub: `${fmtDate(w.date)} · ${w.items.length} exo${w.items.length > 1 ? 's' : ''} · ${fmt(workoutVolume(w) / 1000, 1)} t`, onclick: () => openWorkoutDetail(w) }) })),
+    ...mine(db.workouts).map((w) => ({ date: w.date, start: w.start, el: () => editable(w, Row({ ic: 'dumbbell', tone: 'lime', title: w.name || 'Séance',
+      sub: `${fmtDate(w.date)} · ${w.items.length} exo${w.items.length > 1 ? 's' : ''} · ${fmt(workoutVolume(w) / 1000, 1)} t`, onclick: () => openWorkoutDetail(w) })) })),
     ...mine(db.sprints).filter((s) => s.status === 'done').map((s) => ({ date: s.date, start: 0, el: () => RunRow(s) })),
   ].sort(byDateDesc).slice(0, 6);
   return items.length ? h('div', { class: 'list' }, items.map((i) => i.el())) : Empty('flame', 'Ta première séance apparaîtra ici.');
@@ -456,11 +472,11 @@ function Muscu(p) {
   if (db.activeWorkout && db.activeWorkout.pid === p.id) return WorkoutView(p);
   const sub = ui.muscuSub;
   return [
-    PageHead('Fonte', 'Musculation · surcharge progressive.'),
-    Btn('Démarrer une séance', startWorkoutFlow, 'primary wide lime', 'play'),
-    Btn('Ajouter une séance passée', openPastSession, 'ghost wide small', 'calendar'),
-    Seg([['hist', 'Historique'], ['week', 'Semaine'], ['lvl', 'Niveau'], ['ex', 'Exos']], sub, (v) => { ui.muscuSub = v; render(); }),
-    sub === 'hist' ? LastDebrief() : null,
+    h('h1', { class: 'sr-only' }, 'Fonte'),
+    h('div', { class: 'start-row' }, Btn('Démarrer une séance', startWorkoutFlow, 'primary wide lime', 'play'),
+      h('button', { class: 'btn ghost past-btn', type: 'button', 'aria-label': 'Ajouter une séance passée', onclick: openPastSession }, icon('calendar', 21))),
+    Seg([['lvl', 'Niveau'], ['week', 'Semaine'], ['hist', 'Historique'], ['ex', 'Exos']], sub, (v) => { ui.muscuSub = v; render(); }),
+    sub === 'hist' || sub === 'lvl' ? DebriefLine(sub === 'lvl') : null,
     sub === 'hist' ? WorkoutHistory() : sub === 'week' ? WeekPanel(p) : sub === 'lvl' ? LevelPanel(p) : ExerciseList(p),
   ];
 }
@@ -551,7 +567,7 @@ function openRankHelp(z) {
     h('p', { class: 'hint' }, 'Il suffit d’une série validée de 15 reps ou moins, hors échauffement, dans les 120 derniers jours. À partir de deux séances, le rang n’est plus provisoire. Tes exos perso n’ont pas de barème.'),
   ]);
 }
-function Radar(prof, onZone) {
+function Radar(prof, onZone, mini = false) {
   const N = prof.zones.length, cx = 170, cy = 150, R = 100;
   const pt = (i, r) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / N; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; };
   const ring = (k) => prof.zones.map((_, i) => pt(i, (R * k) / 5).map((v) => v.toFixed(1)).join(',')).join(' ');
@@ -559,18 +575,19 @@ function Radar(prof, onZone) {
   const kids = [];
   for (let k = 5; k >= 1; k--) kids.push(h('svg:polygon', { points: ring(k), class: 'rd-ring' + (k === 5 ? ' outer' : '') }));
   prof.zones.forEach((_, i) => { const [x, y] = pt(i, R); kids.push(h('svg:line', { x1: cx, y1: cy, x2: x, y2: y, class: 'rd-axis' })); });
-  L.RANKS.forEach((r, k) => { const [, y] = pt(0, (R * (k + 0.5)) / 5); kids.push(h('svg:text', { x: cx + 4, y: y + 3, class: 'rd-scale' }, r)); });
+  if (!mini) L.RANKS.forEach((r, k) => { const [, y] = pt(0, (R * (k + 0.5)) / 5); kids.push(h('svg:text', { x: cx + 4, y: y + 3, class: 'rd-scale' }, r)); });
   kids.push(h('svg:polygon', { points: poly, class: 'rd-poly' }));
   prof.zones.forEach((z, i) => {
     const [x, y] = pt(i, (R * Math.max(0.25, Math.min(5, z.score))) / 5);
     kids.push(h('svg:circle', { cx: x, cy: y, r: 3.5, class: 'rd-dot' }));
+    if (mini) return;
     const [lx, ly] = pt(i, R + 26);
     const anchor = Math.abs(lx - cx) < 8 ? 'middle' : lx > cx ? 'start' : 'end';
     kids.push(h('svg:text', { x: lx, y: ly - 2, 'text-anchor': anchor, class: 'rd-lab' }, z.label.split(' ')[0]));
     kids.push(h('svg:text', { x: lx, y: ly + 15, 'text-anchor': anchor, class: 'rd-rank rk-' + (z.rank || 'none') }, z.rank || '–'));
     if (onZone) kids.push(h('svg:rect', { x: anchor === 'middle' ? lx - 34 : anchor === 'start' ? lx - 6 : lx - 62, y: ly - 17, width: 68, height: 40, class: 'rd-hit', role: 'button', tabindex: '0', 'aria-label': `${z.label} : ${z.rank || 'non évalué'}. Voir les exos`, onclick: () => onZone(z), onkeydown: (e) => { if (e.key === 'Enter') onZone(z); } }));
   });
-  return h('svg:svg', { viewBox: '0 0 340 300', class: 'radar', role: 'img', 'aria-label': 'Polygone de force : ' + prof.zones.map((z) => `${z.label} ${z.rank || 'non évalué'}`).join(', ') }, kids);
+  return h('svg:svg', { viewBox: mini ? '62 42 216 206' : '0 0 340 300', class: 'radar' + (mini ? ' mini' : ''), role: 'img', 'aria-label': 'Polygone de force : ' + prof.zones.map((z) => `${z.label} ${z.rank || 'non évalué'}`).join(', ') }, kids);
 }
 // Calibrer une machine : 1 série dessus + 1 série aux haltères → ce que vaut vraiment le poids affiché
 function CalibCard(p, bw) {
@@ -610,23 +627,41 @@ function openCalib(p, m, bw) {
 const PROG_M = { force: ['Force', (x) => x.e1rm, 'kg'], top: ['Charge', (x) => x.top, 'kg'], vol: ['Volume', (x) => x.vol, 'kg'], reps: ['Reps', (x) => x.reps, 'reps'] };
 const progDelta = (P) => { const a = P[0].v, b = P.at(-1).v; return a > 0 ? Math.round(((b - a) / a) * 100) : null; };
 const DeltaTag = (d) => (d == null ? null : h('span', { class: 'delta ' + (d > 1 ? 'up' : d < -1 ? 'down' : 'flat') }, `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} %`));
-function ProgCard(H, ex, v, st, re) {
+const CMP_COL = ['--lime', '--orange', '--blue', '--violet', '--green'];
+function ProgCard(H, ex, v, st, re, edit, all = H) {
   if (!H.length) return null;
-  const bw = L.isBW(v), keys = bw ? ['force', 'top', 'reps'] : ['force', 'top', 'vol'];
-  if (!keys.includes(st.m)) st.m = 'force';
+  const bw = L.isBW(v), keys = bw ? ['top', 'force', 'reps'] : ['top', 'force', 'vol'];
   const from = st.per === 'all' ? '' : addDays(todayISO(), st.per === '3m' ? -91 : -365);
-  const S1 = H.filter((x) => x.date >= from).reverse(), [, get, unit] = PROG_M[st.m];
+  const by = new Map();
+  for (const x of all) if (x.date >= from) by.set(x.vk, [x, ...(by.get(x.vk) || [])]);
+  const cmp = [...by.values()].filter((l) => l.length >= 2 && l[0].e1rm > 0).sort((a, b) => b.length - a.length).slice(0, 5);
+  const nv = new Set(all.map((x) => x.vk)).size;
+  const head = h('div', { class: 'prog-head' }, h('p', { class: 'label' }, 'Ta progression'),
+    nv > 1 ? h('button', { class: 'chip-btn' + (st.cmp ? ' on' : ''), type: 'button', 'aria-pressed': String(!!st.cmp), onclick: () => { st.cmp = !st.cmp; re(); } }, 'Toutes') : null);
+  const per = all.length > 3 ? Chips([['3m', '3 mois'], ['1y', '1 an'], ['all', 'Tout']], st.per, (k) => { st.per = k; st.pick = null; re(); }) : null;
+  if (st.cmp && nv > 1) {
+    const S = cmp.map((l, i) => ({ v: l[0].v, n: l.length, color: cssVar(CMP_COL[i]), dots: true, points: l.map((x) => ({ date: x.date, v: (x.e1rm / l[0].e1rm - 1) * 100 })) }));
+    return h('div', { class: 'card tight prog' }, head, per,
+      S.length ? [lineChart({ series: S, yFmt: (x) => `${fmt(x, 0)} %` }),
+        h('div', { class: 'cmp-leg' }, S.map((s) => h('p', {}, h('i', { style: { background: s.color } }), h('span', {}, `${L.variantLabel(ex, s.v) || L.EQUIP[s.v.equip]} · ${s.n} séances`), DeltaTag(Math.round(s.points.at(-1).v))))),
+        h('p', { class: 'hint' }, 'Force estimée, en % depuis la première séance de chaque variante. Il faut deux séances pour qu’une variante apparaisse.')]
+        : h('p', { class: 'hint' }, 'Il faut au moins deux séances de la même variante sur cette période.'));
+  }
+  // La charge d'abord ; au poids du corps sans lest ni aide, les reps
+  const m = keys.includes(st.m) ? st.m : bw && H.every((x) => !x.top) ? 'reps' : 'top';
+  const S1 = H.filter((x) => x.date >= from).reverse(), [, get, unit] = PROG_M[m];
   const P = S1.map((x) => ({ date: x.date, v: get(x), x }));
   const pick = P[st.pick] || null, best = P.length ? P.reduce((a, x) => (x.v > a.v ? x : a)) : null;
-  const lab = { force: bw ? '1RM estimé, poids de corps inclus' : '1RM estimé : charge max sur une rep', top: bw ? 'Lest (+) ou aide (−) la plus favorable' : 'Charge la plus lourde de la séance', vol: 'Charge × reps, toutes séries', reps: 'Total des reps' }[st.m];
-  return h('div', { class: 'card tight prog' },
-    h('p', { class: 'label' }, 'Ta progression'),
-    Seg(keys.map((k) => [k, PROG_M[k][0]]), st.m, (k) => { st.m = k; re(); }),
-    H.length > 3 ? Chips([['3m', '3 mois'], ['1y', '1 an'], ['all', 'Tout']], st.per, (k) => { st.per = k; st.pick = null; re(); }) : null,
+  const flat = m === 'top' && P.length > 1 && P.every((x) => x.v === P[0].v) && P.at(-1).x.e1rm > P[0].x.e1rm * 1.01;
+  const lab = { force: bw ? '1RM estimé, poids de corps inclus' : '1RM estimé : charge max sur une rep', top: bw ? 'Lest (+) ou aide (−) la plus favorable' : 'Charge la plus lourde de la séance', vol: 'Charge × reps, toutes séries', reps: 'Total des reps' }[m];
+  return h('div', { class: 'card tight prog' }, head,
+    Seg(keys.map((k) => [k, PROG_M[k][0]]), m, (k) => { st.m = k; re(); }), per,
     P.length >= 2 ? [
-      lineChart({ series: [{ points: P, color: cssVar('--lime'), area: true, dots: true }], yFmt: (x) => fmt(x, st.m === 'force' || st.m === 'top' ? 1 : 0), pick: st.pick, onPick: (i) => { st.pick = st.pick === i ? null : i; re(); } }),
-      pick ? h('p', { class: 'prog-pick' }, h('strong', {}, `${fmtDate(pick.date)} : ${fmt(pick.v, 1)} ${unit}`), ` · ${pick.x.sets.map((s) => `${s.band || kgShort(v, s.kg)}×${s.reps}`).join(' · ')}${L.isTired(pick.x.form) ? ' · fatigué' : ''}`)
+      lineChart({ series: [{ points: P, color: cssVar('--lime'), area: true, dots: true }], yFmt: (x) => fmt(x, m === 'force' || m === 'top' ? 1 : 0), pick: st.pick, onPick: (i) => { st.pick = st.pick === i ? null : i; re(); } }),
+      pick ? h('div', { class: 'pick-row' }, h('p', { class: 'prog-pick' }, h('strong', {}, `${fmtDate(pick.date)} : ${fmt(pick.v, 1)} ${unit}`), ` · ${pick.x.sets.map((s) => `${s.band || kgShort(v, s.kg)}×${s.reps}`).join(' · ')}${L.isTired(pick.x.form) ? ' · fatigué' : ''}`),
+        edit ? pencil(`Modifier la séance du ${fmtDate(pick.date)}`, () => edit(pick.x), 'icon-btn sm') : null)
         : h('p', { class: 'prog-pick' }, `${fmt(P[0].v, 1)} → ${fmt(P.at(-1).v, 1)} ${unit} en ${P.length} séances `, DeltaTag(progDelta(P)), ` · meilleur : ${fmt(best.v, 1)} (${fmtDate(best.date)})`),
+      flat ? h('p', { class: 'hint' }, 'Même charge, mais tes reps montent : regarde Force.') : null,
       h('p', { class: 'hint' }, `${lab}. Touche un point pour voir la séance.`),
     ] : h('p', { class: 'hint' }, st.per === 'all' ? 'La courbe apparaît à la deuxième séance de cette variante.' : 'Pas assez de séances sur cette période.'));
 }
@@ -645,7 +680,7 @@ function ProgList(p) {
   return Section('Ta progression par exo', null, h('div', { class: 'list' }, list.map(({ it, H, P }) => {
     const ex = L.getEx(db, it.exId);
     return h('button', { class: 'row with-img prog-row', type: 'button', onclick: () => openExerciseDetail(it.exId, vkOf(it)) }, ExoImg(ex, vOf(it)),
-      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, ex.name), h('span', { class: 'row-sub' }, [L.variantLabel(ex, vOf(it), true) || L.EQUIP[vOf(it).equip], `${H.length} séances`].join(' · '))), spark(P), DeltaTag(progDelta(P)));
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, exName(ex, vOf(it))), h('span', { class: 'row-sub' }, [L.variantLabel(ex, vOf(it), true) || L.EQUIP[vOf(it).equip], `${H.length} séances`].join(' · '))), spark(P), DeltaTag(progDelta(P)));
   })), rows.length > 8 && !ui.progAll ? Btn(`Voir les ${rows.length} exos`, () => { ui.progAll = true; render(); }, 'ghost wide small') : null,
     h('p', { class: 'hint' }, 'Force estimée (1RM), de ta première à ta dernière séance de chaque variante.'));
 }
@@ -655,11 +690,10 @@ function LevelPanel(p) {
   const prof = L.strengthProfile(db, p.id, bw, p.sex);
   if (!prof.rated) return [Empty('medal', 'Fais une première séance avec des exos de la bibliothèque pour révéler ton polygone.'), ProgList(p)];
   return [
-    h('div', { class: 'card level-card' },
-      h('div', { class: 'level-top' },
-        h('div', {}, h('p', { class: 'label' }, 'Niveau global'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles évalués${prof.prov ? ' · provisoire' : ''}`)),
-        h('span', { class: 'rk-big rk-' + prof.overall }, prof.overall)),
-      Radar(prof, openRankHelp)),
+    h('button', { class: 'card lvl-mini', type: 'button', 'aria-label': 'Agrandir le polygone', onclick: () => openSheet('Polygone de force', () => [Radar(prof, openRankHelp)]) },
+      h('span', { class: 'rk-big rk-' + prof.overall }, prof.overall),
+      h('span', { class: 'lvl-mini-txt' }, h('strong', {}, 'Niveau global'), h('span', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles${prof.prov ? ' · provisoire' : ''}`)),
+      Radar(prof, null, true)),
     ProgList(p),
     h('div', { class: 'list' }, prof.zones.map((z) => h('div', { class: 'lvl-row' },
       h('span', { class: 'rk rk-' + (z.rank || 'none') }, z.rank || '–'),
@@ -673,19 +707,30 @@ function LevelPanel(p) {
     Section('Meilleures perfs', null, Records(p)),
   ];
 }
+// Variante la plus faite ces 3 derniers mois (à égalité ou sans séance récente : la dernière). H : du plus récent au plus ancien
+function mainVk(H) {
+  const from = addDays(todayISO(), -91), n = new Map();
+  for (const x of H) if (x.date >= from) n.set(x.vk, (n.get(x.vk) || 0) + 1);
+  let best = H[0]?.vk ?? null;
+  for (const [k, c] of n) if (c > (n.get(best) || 0)) best = k;
+  return best;
+}
 const vOf = (it) => L.itemVariant(db, it);
 const vkOf = (it) => L.itemVkey(db, it);
 function exTitle(it) {
   const ex = L.getEx(db, it.exId);
   const lab = L.variantLabel(ex, vOf(it), true);
-  return lab ? `${ex.name} (${lab})` : ex.name;
+  return lab ? `${exName(ex, vOf(it))} (${lab})` : ex.name;
 }
+// Ligne d'une séance passée + crayon pour la modifier sur place
+const pencil = (label, onclick, cls = 'row-edit') => h('button', { class: cls, type: 'button', 'aria-label': label, onclick }, icon('edit', 16));
+const editable = (w, row) => h('div', { class: 'row-wrap' }, row, pencil(`Modifier ${w.name || 'la séance'} du ${fmtDate(w.date)}`, () => openEditWorkout(w)));
 function WorkoutHistory() {
   const ws = mine(db.workouts).sort(byDateDesc);
   if (!ws.length) return Empty('dumbbell', 'Aucune séance pour l’instant. Lance-toi !');
-  return h('div', { class: 'list' }, ws.map((w) => Row({ ic: 'dumbbell', tone: 'lime', title: w.name || 'Séance',
+  return h('div', { class: 'list' }, ws.map((w) => editable(w, Row({ ic: 'dumbbell', tone: 'lime', title: w.name || 'Séance',
     sub: `${fmtDate(w.date)}${L.isTired(w.readiness?.level) ? ' · fatigué' : ''} · ${w.items.map((i) => L.getEx(db, i.exId).name).slice(0, 3).join(', ')}${w.items.length > 3 ? '…' : ''}`,
-    right: w.end ? fmtDur((w.end - w.start) / 1000) : null, onclick: () => openWorkoutDetail(w) })));
+    right: w.end ? fmtDur((w.end - w.start) / 1000) : null, onclick: () => openWorkoutDetail(w) }))));
 }
 function startWorkoutFlow() {
   if (db.activeWorkout && db.activeWorkout.pid === me().id) return go('muscu');
@@ -831,7 +876,7 @@ function ExerciseCard(p, w, it, idx) {
   return h('article', { class: 'card ex-card' + (doneN && doneN === it.sets.length ? ' complete' : '') },
     h('div', { class: 'ex-head' },
       h('button', { class: 'img-btn', type: 'button', 'aria-label': `Voir ${ex.name}`, onclick: () => openSheet(ex.name, () => [ExoImg(ex, v, true), h('p', { class: 'muted small' }, `${ex.muscle} · ${L.variantLabel(ex, v)}`), Btn('Historique de l’exercice', () => { closeAllSheets(); openExerciseDetail(it.exId, vk); }, 'ghost wide', 'calendar')]) }, ExoImg(ex, v)),
-      h('div', { class: 'ex-title' }, h('h3', {}, ex.name),
+      h('div', { class: 'ex-title' }, h('h3', {}, exName(ex, v)),
         h('button', { class: 'variant-btn', type: 'button', onclick: changeVariant }, L.variantLabel(ex, v) || L.EQUIP[v.equip], icon('edit', 13)),
         h('p', { class: 'muted small' }, `${ex.repMin}–${ex.repMax} reps${ss ? ' · progression « superset »' : ''}`)),
       w.items.length > 1 ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Déplacer l’exercice', onclick: () => openReorder(w, idx) }, icon('grip')) : null,
@@ -858,7 +903,13 @@ function ExerciseCard(p, w, it, idx) {
 // Choix de la variante : matériel, prise, écartement, unilatéral, machine.
 function openVariantSheet(ex, v0, onDone, opts = {}) {
   const v = { ...v0 };
-  const machines = L.usedMachines(db, me().id);
+  const machines = L.usedMachines(db, me().id), H0 = L.exHistory(db, me().id, ex.id), usual = H0.find((x) => x.vk === mainVk(H0));
+  // Variante jamais faite : on le dit avant de créer une progression à part
+  const unusual = () => {
+    if (!usual || H0.some((x) => x.vk === L.vkey(L.normVariant(ex, v)))) return null;
+    return h('div', { class: 'card tight unusual' }, h('p', {}, icon('info', 16), h('span', {}, h('strong', {}, 'Tu n’as jamais fait cette variante.'), ' Elle aura sa propre progression.')),
+      h('button', { class: 'chip-btn', type: 'button', onclick: () => { for (const k of Object.keys(v)) delete v[k]; Object.assign(v, usual.v); sheets.at(-1).refresh(); } }, `Comme d’habitude : ${L.variantLabel(ex, usual.v)}`));
+  };
   openSheet(ex.name, (sh) => [
     ExoImg(ex, v, true),
     ex.styles ? [h('p', { class: 'label' }, ex.stylesLabel || 'Position'), Chips(ex.styles.map((s) => [s, L.STYLES[s]]), v.style || ex.styles[0], (x) => { v.style = x; sh.refresh(); }, 'wrap')] : null,
@@ -882,7 +933,7 @@ function openVariantSheet(ex, v0, onDone, opts = {}) {
         h('p', { class: 'hint' }, 'Deux machines de marques différentes n’ont pas la même résistance : chacune garde sa propre progression.'),
       ];
     })() : null,
-    h('p', { class: 'hint' }, 'Chaque variante a sa propre progression, regroupée sous le même exercice.'),
+    unusual() || h('p', { class: 'hint' }, 'Chaque variante a sa propre progression, regroupée sous le même exercice.'),
     Btn(opts.cta || 'Ajouter', () => { closeSheet(sh); onDone(L.normVariant(ex, v)); }, 'primary wide', 'check'),
   ]);
 }
@@ -1699,7 +1750,7 @@ async function finishWorkout() {
     GainBlock(before, after, done.id),
     prs.length ? Section('Nouveaux records', null, h('div', { class: 'list' }, prs.map((r) =>
       h('div', { class: 'pr-row' }, icon('trophy', 18), h('span', {}, r.name), h('strong', {}, `${fmt(r.now)} kg`), h('small', {}, `${fmtSigned(r.d)} kg`))))) : null,
-    bigReady() ? DebriefCard(done, true) : null,
+    bigReady() ? DebriefCard(done, 'fin') : null,
     Btn('Fermer', () => closeSheet(), 'primary wide'),
   ], { onClose: () => { summarySheet = null; } });
 }
@@ -1707,9 +1758,14 @@ async function finishWorkout() {
 let summarySheet = null;
 const debriefState = {}; // wid -> { status: 'loading' | 'error', err }
 function refreshDebrief() { summarySheet?.refresh(); sheets.forEach((s) => { if (s !== summarySheet && s.body.querySelector('.big-card')) s.refresh(); }); if (ui.tab === 'coach' || (ui.tab === 'muscu' && !db.activeWorkout)) render(); }
-function LastDebrief() {
-  const lastW = mine(db.workouts).sort(byDateDesc)[0];
-  return lastW && (bigReady() || db.debriefs.some((d) => d.wid === lastW.id)) ? DebriefCard(lastW) : null;
+// Bilan du Big : une ligne, on touche pour l'ouvrir
+function DebriefLine(recentOnly) {
+  const w = mine(db.workouts).sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start)[0];
+  if (!w) return null;
+  const d = db.debriefs.find((x) => x.wid === w.id), st = debriefState[w.id]?.status;
+  if (recentOnly ? w.date < addDays(todayISO(), -1) || (!d && !st) : !d && !bigReady()) return null;
+  const txt = st === 'loading' ? 'Le Big analyse ta séance…' : st === 'error' ? 'Bilan pas arrivé : réessayer' : !d ? 'Demander le bilan au Big' : `Bilan · ${w.name || 'Séance'}`;
+  return h('button', { class: 'big-line', type: 'button', onclick: () => openSheet('Bilan du Big', () => [DebriefCard(w, true)], { full: !!d }) }, BigAv('sm'), h('span', {}, txt), icon('right', 17));
 }
 async function runDebrief(w) {
   if (!bigReady() || debriefState[w.id]?.status === 'loading') return;
@@ -1750,9 +1806,9 @@ function DebriefCard(w, full = false) {
     d && !d.old && !st && full && bigReady() ? h('button', { class: 'link small', type: 'button', onclick: () => runDebrief(w) }, 'Refaire le bilan (1 question)') : null,
     plans.length ? h('div', { class: 'next-plan' }, h('p', { class: 'label' }, icon('flag', 13), ' Prochaine séance'),
       plans.map(({ it, bp }) => h('div', { class: 'np-row' }, h('span', {}, exTitle(it)), h('strong', {}, planTarget(bp.sets, vOf(it)))))) : null,
-    plans.length && !full && !db.activeWorkout ? Btn('Lancer la prochaine séance', () => createWorkout(w), 'primary wide', 'play') : null);
+    plans.length && full !== 'fin' && !db.activeWorkout ? Btn('Lancer la prochaine séance', () => createWorkout(w), 'primary wide', 'play') : null);
 }
-function openWorkoutDetail(w) {
+function openWorkoutDetail(w, after = null) {
   const sh = openSheet(w.name || 'Séance', () => [
     h('p', { class: 'muted' }, `${fmtDateLong(w.date)}${w.end ? ' · ' + fmtDur((w.end - w.start) / 1000) : ''} · ${fmt(workoutVolume(w) / 1000, 2)} t soulevées`),
     FormChip(w, () => openReadiness(w, () => sh.refresh())),
@@ -1760,9 +1816,9 @@ function openWorkoutDetail(w) {
       h('p', { class: 'sets-inline' }, it.sets.filter((s) => s.done).map((s) => h('span', { class: 'pill' + (s.t ? ' soft' : '') }, `${s.t ? SET_TYPES[s.t] + ' ' : ''}${s.band ? 'élastique ' + s.band : L.kgLabel(vOf(it), s.kg)} × ${s.reps}${s.rpe ? ` · ${feelLabel(s.rpe)}` : ''}`))),
       it.note ? h('p', { class: 'ex-note old' }, icon('edit', 13), it.note) : null)),
     w.notes ? h('div', { class: 'card tight' }, h('p', { class: 'label' }, 'Note de séance'), h('p', {}, w.notes)) : null,
-    Btn('Modifier la séance', () => { closeSheet(sh); openEditWorkout(w); }, 'ghost wide', 'edit'),
+    Btn('Modifier la séance', () => { closeSheet(sh); openEditWorkout(w, { after }); }, 'ghost wide', 'edit'),
     h('div', { class: 'row2 mt' },
-      Btn('Supprimer', async () => { if (await confirmSheet('Mettre cette séance à la corbeille ? Tu pourras la restaurer pendant 30 jours (Réglages → Corbeille).', 'Supprimer', true)) { toTrash('w', w); closeSheet(sh); render(); } }, 'danger-ghost', 'trash'),
+      Btn('Supprimer', async () => { if (await confirmSheet('Mettre cette séance à la corbeille ? Tu pourras la restaurer pendant 30 jours (Réglages → Corbeille).', 'Supprimer', true)) { toTrash('w', w); closeSheet(sh); render(); after?.(); } }, 'danger-ghost', 'trash'),
       (db.activeWorkout ? null : Btn('Refaire', () => createWorkout(w), 'primary', 'play'))),
   ]);
 }
@@ -1771,7 +1827,7 @@ function EditExCard(w, it, i, re, { tag = null, onVar = null, need = false } = {
   const ex = L.getEx(db, it.exId), v = vOf(it);
   return h('div', { class: 'card tight edit-ex' },
     h('div', { class: 'ex-head' }, ExoImg(ex, v),
-      h('div', { class: 'ex-title' }, h('h3', {}, ex.name),
+      h('div', { class: 'ex-title' }, h('h3', {}, exName(ex, v)),
         L.hasOptions(ex) ? h('button', { class: 'variant-btn', type: 'button', onclick: () => openVariantSheet(ex, v, (nv) => { const old = { exId: it.exId, vk: vkOf(it) }; it.variant = nv; onVar?.(old); re(); }, { cta: 'Valider' }) }, L.variantLabel(ex, v) || L.EQUIP[v.equip], icon('edit', 13)) : null,
         it.group ? h('p', { class: 'muted small' }, 'superset') : null),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Retirer ${ex.name}`, onclick: () => { w.items.splice(i, 1); cleanGroups(w); re(); } }, icon('trash', 18))),
@@ -1793,10 +1849,11 @@ function EditExCard(w, it, i, re, { tag = null, onVar = null, need = false } = {
     it.note ? h('p', { class: 'ex-note old' }, icon('edit', 13), it.note) : null);
 }
 // ---------- Modifier une séance déjà faite (on travaille sur une copie) ----------
-function openEditWorkout(w0) {
+function openEditWorkout(w0, o = {}) {
   const w = JSON.parse(JSON.stringify(w0));
   w.items.forEach((it) => { it.variant = vOf(it); it.from = { exId: it.exId, vk: vkOf(it) }; it.sets = it.sets.filter((s) => s.done); });
   const f = { dur: w.end ? Math.max(1, Math.round((w.end - w.start) / 60000)) : 60, all: false };
+  let one = w.items[o.only] || null; // ouvert depuis un exo : lui seul, le reste replié
   const sig = () => JSON.stringify([w.name, w.date, f.dur, w.notes, w.items]);
   const s0 = sig();
   let ok = false;
@@ -1804,6 +1861,20 @@ function openEditWorkout(w0) {
   const sh = openSheet('Modifier la séance', () => {
     const moved = w.items.filter((it) => it.from && (it.from.exId !== it.exId || it.from.vk !== vkOf(it)));
     const others = moved.reduce((a, it) => a + L.countHistory(db, w.pid, it.from, w.id), 0);
+    if (one && !w.items.includes(one)) one = null;
+    const FixAll = () => h('div', { class: 'card tight toggle-row' },
+        h('div', {}, h('strong', {}, 'Corriger aussi les autres séances'), h('p', { class: 'muted small' }, `${moved.map((it) => { const e0 = L.getEx(db, it.from.exId), e1 = L.getEx(db, it.exId); return e0.id === e1.id ? `${e1.name} → ${L.variantLabel(e1, vOf(it), true)}` : `${e0.name} → ${e1.name}`; }).join(', ')} : ${others} autre${others > 1 ? 's' : ''} fois`)),
+        h('button', { class: 'switch' + (f.all ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(f.all), 'aria-label': 'Corriger aussi les autres séances', onclick: () => { f.all = !f.all; re(); } }, h('span', {})));
+    const foot = [
+      moved.length && others ? FixAll() : null,
+      h('div', { class: 'row2 mt' }, Btn('Annuler', () => closeSheet(sh), 'ghost'), Btn('Enregistrer', saveIt, 'primary', 'check')),
+    ];
+    if (one) return [
+      h('p', { class: 'muted' }, `${w.name || 'Séance'} · ${fmtDateLong(w.date)}`),
+      EditExCard(w, one, w.items.indexOf(one), re),
+      w.items.length > 1 ? Btn(`Voir toute la séance (${w.items.length} exos)`, () => { one = null; re(); }, 'ghost wide small', 'down') : Btn('Nom, date et durée', () => { one = null; re(); }, 'ghost wide small', 'edit'),
+      foot,
+    ];
     return [
       Field('Nom', h('input', { class: 'input', value: w.name, maxLength: 60, oninput: (e) => { w.name = e.target.value; } })),
       h('div', { class: 'row2' },
@@ -1814,12 +1885,9 @@ function openEditWorkout(w0) {
         Btn('Ajouter un exo', () => openExercisePicker((exId, v) => { w.items.push({ exId, variant: v, sets: [{ kg: null, reps: null, rpe: null, done: true }] }); re(); }), 'ghost', 'plus'),
         w.items.length > 1 ? Btn('Ordre', () => openReorder(w, -1, re), 'ghost', 'grip') : null),
       Field('Note de séance', h('textarea', { class: 'input', rows: 2, maxLength: 1000, value: w.notes || '', oninput: (e) => { w.notes = e.target.value; } })),
-      moved.length && others ? h('div', { class: 'card tight toggle-row' },
-        h('div', {}, h('strong', {}, 'Corriger aussi les autres séances'), h('p', { class: 'muted small' }, `${moved.map((it) => { const e0 = L.getEx(db, it.from.exId), e1 = L.getEx(db, it.exId); return e0.id === e1.id ? `${e1.name} → ${L.variantLabel(e1, vOf(it), true)}` : `${e0.name} → ${e1.name}`; }).join(', ')} : ${others} autre${others > 1 ? 's' : ''} fois`)),
-        h('button', { class: 'switch' + (f.all ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(f.all), 'aria-label': 'Corriger aussi les autres séances', onclick: () => { f.all = !f.all; re(); } }, h('span', {}))) : null,
-      h('div', { class: 'row2 mt' }, Btn('Annuler', () => closeSheet(sh), 'ghost'), Btn('Enregistrer', saveIt, 'primary', 'check')),
+      foot,
     ];
-  }, { full: true, onClose: () => { if (!ok && sig() !== s0) toast('Modifications non enregistrées', '', { label: 'Reprendre', fn: () => openEditWorkout.resume(w0, w, f) }); } });
+  }, { full: true, onClose: () => { if (!ok && sig() !== s0) toast('Modifications non enregistrées', '', { label: 'Reprendre', fn: () => openEditWorkout.resume(w0, w, f, { ...o, only: one ? w.items.indexOf(one) : undefined }) }); } });
   function saveIt() {
     const items = w.items.map((it) => ({ ...it, sets: it.sets.filter((s) => s.reps > 0).map((s) => ({ ...s, kg: s.kg ?? 0, done: true })) })).filter((it) => it.sets.length);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(w.date) || w.date > todayISO()) return toast('Choisis une date passée');
@@ -1845,12 +1913,12 @@ function openEditWorkout(w0) {
     for (const [a, b] of moves) n += L.moveHistory(db, w.pid, a, b);
     ok = true; closeSheet(sh);
     logProgress(w.pid, before, gameSnapshot(w.pid));
-    save(); render();
-    toast(n ? `Séance modifiée, ${n} autre${n > 1 ? 's' : ''} corrigée${n > 1 ? 's' : ''}` : 'Séance modifiée', '', { label: 'Annuler', fn: () => { histRestore(undo); toast('Modification annulée'); } });
+    save(); render(); o.after?.();
+    toast(n ? `Séance modifiée, ${n} autre${n > 1 ? 's' : ''} corrigée${n > 1 ? 's' : ''}` : 'Séance modifiée', '', { label: 'Annuler', fn: () => { histRestore(undo); o.after?.(); toast('Modification annulée'); } });
   }
-  return { w, f, re };
+  return { w, f, re, focus: (i) => { one = w.items[i] || null; } };
 }
-openEditWorkout.resume = (w0, w, f) => { const e = openEditWorkout(w0); Object.assign(e.w, w); Object.assign(e.f, f); e.re(); };
+openEditWorkout.resume = (w0, w, f, o) => { const e = openEditWorkout(w0, o); Object.assign(e.w, w); Object.assign(e.f, f); e.focus(o?.only); e.re(); };
 const HIST_KEYS = ['workouts', 'activeWorkout', 'bigPlans', 'debriefs', 'calib', 'customEx', 'exPrefs'];
 const histSnapshot = () => JSON.stringify(Object.fromEntries(HIST_KEYS.map((k) => [k, db[k]])));
 function histRestore(j) { const o = JSON.parse(j); for (const k of HIST_KEYS) db[k] = o[k]; save(); render(); }
@@ -1901,7 +1969,7 @@ function ExerciseList(p) {
       const list = all.filter((e) => L.musclesOf(e).includes(m));
       if (!list.length) return null;
       const row = (e) => {
-        const H = used.has(e.id) ? L.exHistory(db, p.id, e.id) : [];
+        const all0 = used.has(e.id) ? L.exHistory(db, p.id, e.id) : [], mk = mainVk(all0), H = all0.filter((x) => x.vk === mk);
         return h('div', { class: 'row-wrap' }, Row({ img: ExoImg(e, H[0]?.v), title: e.name,
           sub: H.length ? `${L.variantLabel(e, H[0].v, true) || L.EQUIP[H[0].v.equip]} · dernier : ${L.kgLabel(H[0].v, H[0].top)} × ${H[0].sets[0].reps}` : `${equipsTxt(e)}`,
           onclick: () => openExerciseDetail(e.id) }),
@@ -1922,7 +1990,7 @@ function Records(p) {
     return { it, b };
   }).filter(Boolean).sort((a, b) => b.b.e1rm - a.b.e1rm);
   if (!rows.length) return Empty('trophy', 'Tes records s’afficheront après ta première séance.');
-  return h('div', { class: 'list' }, rows.map(({ it, b }) => Row({ ic: 'trophy', tone: 'yellow', title: L.getEx(db, it.exId).name,
+  return h('div', { class: 'list' }, rows.map(({ it, b }) => Row({ ic: 'trophy', tone: 'yellow', title: exName(L.getEx(db, it.exId), vOf(it)),
     sub: `${L.variantLabel(L.getEx(db, it.exId), vOf(it), true) || L.EQUIP[vOf(it).equip]} · ${fmtDate(b.date)}`,
     right: h('span', { class: 'big-num' }, fmt(b.e1rm), h('small', {}, ' kg')), onclick: () => openExerciseDetail(it.exId, vkOf(it)) })));
 }
@@ -1930,9 +1998,9 @@ function openExercisePicker(onPick, opts = {}) {
   let q = '', m = 'Tous';
   const pid = me().id;
   const listEl = h('div', { class: 'list' });
-  const pick = (e) => {
+  const pick = (e, vs) => {
     closeSheet(sh);
-    const v0 = L.lastVariant(db, pid, e.id);
+    const v0 = vs || L.lastVariant(db, pid, e.id);
     L.hasOptions(e) ? openVariantSheet(e, v0, (v) => onPick(e.id, v), opts) : onPick(e.id, v0);
   };
   const fill = () => {
@@ -1940,6 +2008,13 @@ function openExercisePicker(onPick, opts = {}) {
     const all = L.allExercises(db).filter((e) => (m === 'Tous' || L.musclesOf(e).includes(m)) && norm(e.name).includes(nq));
     const row = (e) => Row({ img: ExoImg(e, L.lastVariant(db, pid, e.id)), title: e.name, sub: `${e.muscle} · ${equipsTxt(e)}`, onclick: () => pick(e) });
     const grouped = m !== 'Tous' && !nq;
+    // « marteau » : le curl biceps déjà réglé en prise neutre
+    const cu = nq.length > 2 && ['curl marteau', 'marteau', 'hammer curl', 'brachial', 'biceps brachial'].some((x) => x.includes(nq)) && !norm('curl biceps').includes(nq) ? L.getEx(db, 'p-curl') : null;
+    if (cu) {
+      const cv = L.exHistory(db, pid, cu.id).find((x) => x.v.equip === 'haltere' && x.v.grip === 'neutre')?.v || L.normVariant(cu, { equip: 'haltere', grip: 'neutre' });
+      listEl.replaceChildren(Row({ img: ExoImg(cu, cv), title: 'Curl marteau', sub: 'Curl biceps · haltères · prise neutre', onclick: () => pick(cu, cv) }), ...all.filter((e) => e.id !== cu.id).map(row));
+      return;
+    }
     listEl.replaceChildren(...(all.length ? (grouped ? kindGroups(all, m).flatMap(([lab, l]) => [h('p', { class: 'label sub-group' }, lab), ...l.map(row)]) : all.map(row))
       : [Empty('dumbbell', 'Aucun exercice trouvé.', Btn('Créer « ' + q.slice(0, 30) + ' »', () => { closeSheet(sh); openCustomExercise(q, onPick); }, 'ghost small'))]));
   };
@@ -2058,24 +2133,27 @@ function ProgFields(e) {
 function openExerciseDetail(exId, vk0 = null) {
   const p = me();
   const ex = L.getEx(db, exId);
-  const all = L.exHistory(db, p.id, exId);
-  const vks = [...new Map(all.map((x) => [x.vk, x.v])).entries()];
-  let vk = vk0 && vks.some(([k]) => k === vk0) ? vk0 : vks[0]?.[0] ?? L.vkey(L.normVariant(ex));
-  const e = { repMin: ex.repMin, repMax: ex.repMax, inc: ex.incOverride }, pg = { m: 'force', per: 'all', pick: null };
+  let all = [], vks = [], vk = vk0;
+  const e = { repMin: ex.repMin, repMax: ex.repMax, inc: ex.incOverride }, pg = { m: null, per: 'all', pick: null, cmp: false };
+  const edit = (x) => { const w = db.workouts.find((y) => y.id === x.wid); if (w) openEditWorkout(w, { only: x.idx, after: () => { pg.pick = null; sh.refresh(); } }); };
   const sh = openSheet(ex.name, (sh) => {
-    const H = L.exHistory(db, p.id, exId, vk);
+    all = L.exHistory(db, p.id, exId);
+    vks = [...new Map(all.map((x) => [x.vk, x.v])).entries()];
+    if (!vk || (all.length && !vks.some(([k]) => k === vk))) vk = mainVk(all) ?? L.vkey(L.normVariant(ex));
+    const H = all.filter((x) => x.vk === vk);
     const curV = vks.find(([k]) => k === vk)?.[1] || L.normVariant(ex);
     return [
       ExoImg(ex, curV, true),
       vks.length > 1 ? Chips(vks.map(([k, v]) => [k, L.variantLabel(ex, v, true) || L.EQUIP[v.equip]]), vk, (k) => { vk = k; pg.pick = null; sh.refresh(); }, 'scroll') : null,
       Suggestion(L.suggest(db, p.id, exId, vk), H[0]),
-      ProgCard(H, ex, curV, pg, () => sh.refresh()),
+      ProgCard(H, ex, curV, pg, () => sh.refresh(), edit, all),
       all.length ? Section('Historique', null, h('div', { class: 'list compact' }, all.slice(0, 25).map((x) =>
         h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(x.date)),
-          h('span', {}, x.sets.map((s) => `${s.band || kgShort(x.v, s.kg)}×${s.reps}`).join(' · ') + (x.ss ? ' (superset)' : ''), vks.length > 1 ? h('small', { class: 'muted' }, L.variantLabel(ex, x.v, true)) : null),
-          L.isTired(x.form) ? h('span', { class: 'tag yellow' }, 'fatigué') : null)))) : null,
+          h('button', { class: 'hist-main', type: 'button', 'aria-label': `Voir la séance du ${fmtDate(x.date)}`, onclick: () => { const w = db.workouts.find((y) => y.id === x.wid); if (w) openWorkoutDetail(w, () => sh.refresh()); } }, x.sets.map((s) => `${s.band || kgShort(x.v, s.kg)}×${s.reps}`).join(' · ') + (x.ss ? ' (superset)' : ''), vks.length > 1 ? h('small', { class: 'muted' }, L.variantLabel(ex, x.v, true)) : null),
+          L.isTired(x.form) ? h('span', { class: 'tag yellow' }, 'fatigué') : null,
+          pencil(`Modifier la séance du ${fmtDate(x.date)}`, () => edit(x), 'icon-btn sm hist-edit'))))) : null,
       Btn('Modifier l’exercice', () => { closeSheet(sh); openExerciseEditor(exId); }, 'ghost wide', 'edit'),
-      all.length ? Btn('Déplacer les performances vers un autre exo', () => openMerge(exId, vk), 'ghost wide', 'repeat') : null,
+      all.length ? Btn('Déplacer vers un autre exo', () => openMerge(exId, vk), 'ghost wide', 'repeat') : null,
       h('details', { class: 'card tight' }, h('summary', {}, 'Réglages avancés (facultatif)'),
         h('div', { class: 'stack' }, ProgFields(e),
           Btn('Enregistrer', () => {
@@ -2101,7 +2179,7 @@ function Sprint(p) {
   const keys = Object.keys(pbs).sort((a, b) => pbs[a].dist - pbs[b].dist);
   if (!ui.pbKey || !pbs[ui.pbKey]) ui.pbKey = keys[0] || null;
   return [
-    PageHead('Foulée', 'Course, endurance, fractionné, sprint.'),
+    h('h1', { class: 'sr-only' }, 'Foulée'),
     h('div', { class: 'kind-grid' }, Object.entries(L.RUN_KINDS).map(([k, v]) => h('button', { class: 'kind-btn', type: 'button', onclick: () => openRunEditor({ kind: k }) },
       h('span', { class: 'kind-ic' }, icon(KIND_IC[k], 20)), h('strong', {}, v.short), h('small', {}, v.desc)))),
     Btn('Ajouter une séance passée', openPastRun, 'ghost wide small', 'calendar'),
@@ -2132,7 +2210,7 @@ function pbSeries(pid, key) {
 }
 function RunRow(s) {
   const k = L.kindOf(s);
-  return Row({ ic: KIND_IC[k], tone: 'orange', title: s.title || L.RUN_KINDS[k].label, sub: `${relDay(s.date)}${L.isTired(s.readiness?.level) ? ' · fatigué' : ''} · ${L.runSummary(s)}`, onclick: () => openRunEditor(s) });
+  return Row({ ic: KIND_IC[k], tone: 'orange', title: s.title || L.RUN_KINDS[k].label, sub: `${relDay(s.date)}${L.isTired(s.readiness?.level) ? ' · fatigué' : ''} · ${L.runSummary(s)}`, right: icon('edit', 15), onclick: () => openRunEditor(s) });
 }
 function openRunPicker() {
   openSheet('Noter une sortie', (sh) => [h('div', { class: 'list' }, Object.entries(L.RUN_KINDS).map(([k, v]) =>
@@ -2608,9 +2686,9 @@ function Coach(p) {
   const ready = bigReady();
   return [
     h('div', { class: 'big-head' }, BigAv('lg'),
-      h('div', {}, h('h1', {}, 'Le Big'), h('p', { class: 'muted' }, 'Ton coach. Il voit toutes tes séances, tes chronos et tes mensurations. Rien ne lui échappe.'))),
+      h('div', {}, h('h1', { class: 'sr-only' }, 'Le Big'), h('p', { class: 'muted' }, 'Ton coach. Il voit toutes tes séances, tes chronos et tes mensurations. Rien ne lui échappe.'))),
     ready ? null : SetupCard(),
-    LastDebrief(),
+    DebriefLine(false),
     h('button', { class: 'banner big', onclick: () => openWeeklyBilan() }, icon('chart'),
       h('span', {}, h('strong', {}, bilanDue(p) ? 'Ton bilan de la semaine est prêt' : 'Bilan de la semaine'), h('small', {}, 'Muscles travaillés, rangs gagnés, avis du Big')), h('span', { class: 'banner-cta' }, 'Voir')),
     h('div', { class: 'card violet-card' },

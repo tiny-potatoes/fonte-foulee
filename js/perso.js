@@ -13,7 +13,7 @@ export function cleanPerso(a) {
 export const persoOf = (p) => cleanPerso(p?.av) || { sx: p?.sex === 'F' ? 'F' : 'M', skin: 'neutre', cut: p?.sex === 'F' ? 'queue' : 'degrade' };
 const alt = (a) => a.cut !== CUTS[a.sx][0][0];
 const pre = (a) => (a.sx === 'F' ? 'f' : '');
-const F = (n) => `img/exos-${n}.webp`;
+const F = (n) => `img/exos-${n}.webp?v=4`; // changer le numéro quand les planches changent
 export const hdUrl = (a, i) => F(`${pre(a)}hd${Math.floor(i / 4) + 1}`);
 export const miniUrl = (a) => F(`${pre(a)}mini${alt(a) ? '-' + a.cut : ''}`);
 // Rien à assembler : l'image de la planche suffit

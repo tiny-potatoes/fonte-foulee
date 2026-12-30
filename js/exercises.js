@@ -224,7 +224,7 @@ export function exHistory(db, pid, exId, vk = null, ss = null) {
       const cmp = better(v.equip);
       const top = sets.reduce((a, s) => (cmp(s.kg || 0, a) ? s.kg || 0 : a), sets[0].kg || 0);
       out.push({
-        date: w.date, wid: w.id, sets, all, ss: shared, top, v, vk: k, form: w.readiness?.level ?? null,
+        date: w.date, wid: w.id, idx, sets, all, ss: shared, top, v, vk: k, form: w.readiness?.level ?? null,
         e1rm: Math.max(...sets.map((s) => e1rm(totalLoad({ ...v, uni: false, equip: v.equip === 'haltere' ? 'machine' : v.equip }, s.kg, bw), s.reps))),
         reps: sets.reduce((a, s) => a + s.reps, 0),
         vol: sets.reduce((a, s) => a + Math.max(0, s.kg || 0) * s.reps, 0),

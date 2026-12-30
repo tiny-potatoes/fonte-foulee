@@ -1,11 +1,11 @@
 // Service worker : fonctionnement hors-ligne. N'intercepte QUE les fichiers du site (jamais l'API).
-const CACHE = 'fonte-v2.3.0';
+const CACHE = 'fonte-v2.4.0';
 const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/push.js', 'js/exercises.js', 'js/game.js', 'js/voice.js', 'js/mic.js', 'js/mic-worklet.js', 'js/nutri.js', 'js/imgs.js', 'js/perso.js', 'js/carnet.js',
-  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/big.webp', 'icons/big-noel.webp'];
+  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/big.webp', 'icons/big-noel.webp', 'icons/i3-home.webp', 'icons/i3-dumbbell.webp', 'icons/i3-shoe.webp', 'icons/i3-scale.webp', 'icons/i3-ruler.webp'];
 
 // Planches d'images des exercices : cache à part, gardé d'une version à l'autre (changer le numéro si les images changent)
-const IMG_CACHE = 'fonte-img-3';
-const IMAGE_OK = /^img\/exos-[a-z0-9-]{1,30}\.webp$/;
+const IMG_CACHE = 'fonte-img-4';
+const IMAGE_OK = /^img\/exos-[a-z0-9-]{1,30}\.webp(\?v=\d+)?$/;
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' = on ignore le cache HTTP de GitHub Pages (10 min) pour bien prendre la nouvelle version

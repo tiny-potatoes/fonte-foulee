@@ -46,7 +46,14 @@ Rythme réglable dans Réglages → Progression : **Débutant / Standard / Prude
 ### Mode Surcharge / Libre
 En haut de chaque séance : **Surcharge** = séries pré-remplies avec l'objectif du jour (plan du Big, sinon l'algorithme), tu valides ✓ ou tu corriges. **Libre** = champs vides (la colonne « Préc. » reste). Mode par défaut dans Réglages.
 
+### Écran Fonte
+Onglets **Niveau, Semaine, Historique, Exos**. Niveau s'ouvre en premier : bilan du Big sur une ligne (le jour même et le lendemain), polygone réduit (touche-le pour l'agrandir), puis ta progression par exo. Le bouton calendrier sert à ajouter une séance passée.
+
 ### Images des exercices
+L'image suit le matériel et la prise : tirage vertical, tractions, tirage horizontal, T-Bar, extension triceps et curl à la poulie. Un curl biceps en prise neutre s'appelle **Curl marteau** ; tape « marteau » dans la recherche pour le trouver.
+
+Quand tu choisis une variante que tu n'as jamais faite, l'appli te prévient et propose « Comme d'habitude », pour éviter de créer une progression à part par erreur.
+
 Chaque exercice a son image 3D (muscle principal en rouge, muscles secondaires en orange). Les images ont été créées pour l'appli : le corps vient de MakeHuman (domaine public, CC0). **Touche la grande image** d'un exercice pour l'ouvrir en plein écran : pince pour zoomer, glisse, double-touche. Elles sont regroupées en planches dans `img/` et se téléchargent une seule fois, en arrière-plan.
 
 ### Types de série
@@ -112,10 +119,12 @@ Le rang global se calcule sur les muscles évalués, et reste « provisoire » t
 **Foulée → Ajouter une séance passée** : à la main, en collant un texte, un fichier ou une photo. Exemple : `12/11 sprint` puis `4x60 m 7,8 7,7 7,9 7,8 repos 3 min`. Tout se vérifie avant d'enregistrer, et ce qui est douteux est signalé. Il faut le relais v1.10 pour la lecture par le Big.
 
 ### Modifier une séance déjà faite
+Un **crayon** est affiché à côté de chaque séance passée : historique d'un exo, point touché sur une courbe, onglet Historique, activité récente. Depuis un exo, il ouvre seulement cet exo dans la séance ; « Voir toute la séance » déplie le reste. « Annuler » reste proposé juste après.
+
 **Fonte → Historique → la séance → Modifier la séance** : nom, date, durée, notes, séries (charge, reps, type, ressenti, ordre), variante, exercice, ajout ou retrait. Rien ne change avant **Enregistrer**, et **Annuler** apparaît juste après. Si tu corriges une prise ou un exercice, un interrupteur propose de corriger aussi les autres séances. Records, rangs et XP se recalculent. Le bilan du Big de cette séance est signalé comme ancien ; tu peux le refaire (1 question).
 
 ### Déplacer les performances (exos en double)
-**Fonte → Exos → l'exercice → Déplacer les performances vers un autre exo** : choisis la variante de départ et l'exercice d'arrivée. Toutes les séances suivent, et un exo créé en double peut être supprimé dans la foulée. Annulable juste après.
+**Fonte → Exos → l'exercice → Déplacer vers un autre exo** : choisis la variante de départ et l'exercice d'arrivée. Toutes les séances suivent, et un exo créé en double peut être supprimé dans la foulée. Annulable juste après.
 
 ### Ordre des exercices
 Pendant une séance, touche la **poignée ⠿** d'un exercice, puis glisse les lignes. Un superset se déplace en bloc ; la flèche tournante inverse l'ordre à l'intérieur.
@@ -129,7 +138,7 @@ Ce que tu supprimes (séances, sorties, pesées, mensurations) reste **30 jours*
 **Dossier de l'ordinateur** (Chrome ou Edge sur PC/Mac) : ouvre l'appli sur l'ordinateur avec ton lien perso, puis choisis un dossier. À chaque ouverture, l'appli y écrit un fichier par mois et une sauvegarde complète. Le navigateur peut redemander l'autorisation. Les codes et clés n'y sont jamais écrits, mais ces fichiers sont lisibles par toute personne qui utilise l'ordinateur. Safari, Firefox et les téléphones ne savent pas le faire : utilise le bouton Enregistrer.
 
 ### Courbes de progression
-Ouvre un exo : la carte **Ta progression** montre la force estimée, la charge ou le volume (ou les reps au poids du corps), sur 3 mois, 1 an ou tout. Touche un point pour voir la séance. **Fonte → Niveau** liste l'évolution de tous tes exos. Chaque combinaison de matériel et de prise a sa propre courbe.
+Ouvre un exo : la carte **Ta progression** montre d'abord la **charge**, puis la force estimée et le volume (ou les reps au poids du corps), sur 3 mois, 1 an ou tout. Touche un point pour voir la séance, et le crayon pour la corriger. La fiche s'ouvre sur ta variante la plus faite des 3 derniers mois. **Toutes** compare tes variantes (machine, haltères, barre…) sur le même graphique, en % depuis la première séance de chacune. **Fonte → Niveau** liste l'évolution de tous tes exos. Chaque combinaison de matériel et de prise a sa propre courbe.
 
 ### Le ressenti (RPE)
 Après chaque série validée, l'appli te demande comment tu te sens : **Facile** (4+ reps en réserve, « RIR »), **Correct** (3), **Dur** (2), **Très dur** (1), **À fond** (0, échec). Désactivable dans les réglages. Il sert à l'appli (un palier atteint « à fond » est consolidé avant de monter) et au Big.
@@ -262,7 +271,7 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/exercises.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v2.3.0` → `fonte-v2.3.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v2.4.0` → `fonte-v2.4.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
