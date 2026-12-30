@@ -1,5 +1,6 @@
 // Stockage local (localStorage) avec chiffrement optionnel AES-GCM 256.
 // Aucune donnée n'est envoyée à un serveur : tout reste sur le téléphone.
+import { cleanPerso } from './perso.js';
 import { MUSCLES, EQUIP, GRIPS, WIDTHS, STYLES, LEGACY, MEASURES, COLORS, OLD_COLORS, SPRINT_TYPES, STARTS, FORM_TAGS, ALL_ZONES, RUN_KINDS } from './logic.js';
 import { IDS as FOOD_IDS, QUESTIONS as FOOD_Q } from './nutri.js';
 
@@ -150,12 +151,14 @@ function cleanWorkout(w) {
       // v2.0 : développé couché / incliné « machine » → Presse pectoraux
       const mv = pressMove(exId, variant.equip, variant.width);
       if (mv) { exId = 'p-chest-press'; variant.style = mv; delete variant.width; }
+      // v2.2 : leg curl assis / couché (l'ancien nom de machine « couché » devient un vrai choix)
+      if (exId === 'p-legcurl' && !variant.style && variant.machine && /couch|allong|assis/i.test(variant.machine)) { variant.style = /assis/i.test(variant.machine) ? 'assis' : 'couche'; delete variant.machine; }
       const note = str(it.note, 300).trim();
       let sets = arr(it.sets, cleanSet, 50);
       // v1.8 : « lesté » et « assisté » → poids du corps avec charge signée (+ lest, − aide)
       if (variant.equip === 'assiste') { sets = sets.map((x) => ({ ...x, kg: x.kg == null ? null : -Math.abs(x.kg) })); variant.equip = 'pdc'; }
       else if (variant.equip === 'lest') variant.equip = 'pdc';
-      return { exId, variant, sets, ...(g ? { group: g } : {}), ...(note ? { note } : {}) };
+      return { exId, variant, sets, ...(g ? { group: g } : {}), ...(note ? { note } : {}), ...(typeof it.ask === 'boolean' ? { ask: it.ask } : {}) };
     }, 40),
   };
 }
@@ -188,7 +191,7 @@ export function sanitize(o) {
       ? [...new Set(p.remind.days.map(Number).filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))] : [1, 3, 5];
     return {
       id: i, name: n, sex: p.sex === 'F' ? 'F' : 'M', birth: date(p.birth), height: num(p.height, 100, 250),
-      activity: num(p.activity, 1.2, 2) ?? 1.55, color: oneOf(OLD_COLORS[p.color] || p.color, COLORS, COLORS[0]),
+      activity: num(p.activity, 1.2, 2) ?? 1.55, color: oneOf(OLD_COLORS[p.color] || p.color, COLORS, COLORS[0]), ...(cleanPerso(p.av) ? { av: cleanPerso(p.av) } : {}),
       remind: { on: p.remind?.on !== false, days, time: /^\d{2}:\d{2}$/.test(p.remind?.time) ? p.remind.time : '08:00' },
       bigNotes: str(p.bigNotes, 1500),
       ...(cleanFood(p.food) ? { food: cleanFood(p.food) } : {}),
@@ -276,6 +279,7 @@ export function sanitize(o) {
     if (neg || vk.startsWith('lest|')) vk = 'pdc|' + vk.split('|').slice(1).join('|');
     const f = vk.split('|'), mv = pressMove(exId, f[0], f[2]);
     if (mv) { exId = 'p-chest-press'; vk = [f[0], '', '', f[3] || '', f[4] || '', mv].join('|'); }
+    if (exId === 'p-legcurl' && f.length === 5) vk = /couch|allong/.test(f[4]) ? [f[0], f[1], f[2], f[3], '', 'couche'].join('|') : /assis/.test(f[4]) ? [f[0], f[1], f[2], f[3], '', 'assis'].join('|') : vk + '|assis';
     const sets = arr(b.sets, (x) => { const kg = num(x?.kg, -300, 1000), reps = int(x?.reps, 1, 100); return kg == null || !reps ? null : { kg: neg ? -Math.abs(kg) : kg, reps }; }, 10);
     return sets.length ? { pid, exId, wid, vk, date: dt, sets, note: str(b.note, 300) } : null;
   }, 300);
@@ -303,7 +307,7 @@ export function sanitize(o) {
     theme: ['light', 'dark'].includes(s.theme) ? s.theme : 'auto',
     pace: ['debutant', 'prudent'].includes(s.pace) ? s.pace : 'standard',
     prefill: s.prefill === 'free' ? 'free' : 'prog',
-    tutoDone: s.tutoDone === true,
+    tutoDone: s.tutoDone === true, persoSeen: s.persoSeen === true,
     bands: arr(s.bands, (b) => { const n = str(b?.name, 24).trim(), kg = num(b?.kg, 0.5, 150); return n && kg ? { name: n, kg } : null; }, 10),
     bigAnim: s.bigAnim !== false,
     voice: s.voice === true,

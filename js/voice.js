@@ -1,7 +1,7 @@
 // Mode vocal + import : comprendre des phrases de salle en français.
 // « série 1, 8 reps, 40 kg, 2 en réserve », « ajoute développé couché barre prise large », « même chose », « note : siège cran 4 »…
 // Tout est analysé ici, sur le téléphone. Le Big n'intervient que pour les phrases incomprises (et sous contrôle).
-import { norm } from './util.js';
+import { norm, todayISO } from './util.js';
 import * as X from './exercises.js';
 
 // ---------- Nombres en lettres → chiffres ----------
@@ -137,13 +137,14 @@ export function parseVariant(text, ex) {
   for (const [k, ws] of GRIP_WORDS) if (ws.some((w) => has(t, w))) { v.grip = k; break; }
   for (const [k, ws] of WIDTH_WORDS) if (ws.some((w) => has(t, w))) { v.width = k; break; }
   if (UNI_WORDS.some((w) => has(t, w))) v.uni = true;
+  if (ex?.styles) { const st = ex.styles.find((s) => has(t, clean(X.STYLES[s]))) || (ex.styles.includes('couche') && ['allonge', 'couchee', 'ventre'].some((w) => has(t, w)) ? 'couche' : null) || (ex.styles.includes('assis') && has(t, 'assise') ? 'assis' : null); if (st) v.style = st; }
   for (const b of X.MACHINE_BRANDS) if (has(t, clean(b))) { v.machine = b; break; }
   const notes = [];
   if (ex) {
     if (v.equip && !ex.equips.includes(v.equip)) { notes.push(`${X.EQUIP[v.equip]} n’existe pas pour cet exo : ${X.EQUIP[ex.equip]} à la place`); delete v.equip; }
     if (v.grip && !(ex.grips || []).includes(v.grip)) { notes.push(ex.grips ? `prise ${X.GRIPS[v.grip].toLowerCase()} indisponible : ${X.GRIPS[ex.grips[0]].toLowerCase()} à la place` : `pas de choix de prise pour cet exo`); delete v.grip; }
     if (v.width && !ex.widths) delete v.width;
-    if (v.uni && !ex.uniOk) delete v.uni;
+    if (v.uni && !X.uniOkFor(ex, v.equip || ex.equip)) delete v.uni;
   }
   return { v, notes };
 }
@@ -376,4 +377,59 @@ export function parseLog(db, text, year = new Date().getFullYear()) {
     cur.src.push(L0);
   }
   return sessions.filter((s) => s.items.length);
+}
+
+// ---------- Carnet de course sans le Big : « 12/11 : 4x60 m 7,8 7,7 », « 2x30 et 3x100m 17s »… ----------
+// Tout ce qui n'est pas sûr est signalé (doubts), jamais deviné en silence.
+export function parseRuns(text, year = new Date().getFullYear(), today = todayISO()) {
+  const out = [];
+  let cur = null;
+  const push = (date, bad) => { cur = { date, kind: 'sprint', title: '', km: null, dur: null, blocks: [], notes: '', doubts: bad ? [bad] : [] }; out.push(cur); };
+  for (const raw of String(text).split(/\r?\n/)) {
+    let t = raw.trim();
+    if (!t) continue;
+    const d = t.match(/^\D{0,14}?(\d{1,2})\s*[\/.\-]\s*(\d{1,2})(?:\s*[\/.\-]\s*(\d{4}|\d{2}))?(?![\d,])/);
+    if (d && Number(d[1]) >= 1 && Number(d[1]) <= 31 && Number(d[2]) >= 1 && Number(d[2]) <= 12) {
+      const yy = d[3] ? (d[3].length === 2 ? 2000 + Number(d[3]) : Number(d[3])) : year;
+      const iso = `${yy}-${String(d[2]).padStart(2, '0')}-${String(d[1]).padStart(2, '0')}`;
+      const ok = !isNaN(Date.parse(iso)) && new Date(iso).getUTCDate() === Number(d[1]) && iso <= today;
+      push(ok ? iso : null, !ok ? `Date à vérifier : « ${d[0].trim()} »` : yy < year - 1 ? `Année à vérifier : ${yy}` : /[\/.]/.test(d[0]) && /-\d/.test(d[0]) ? `Date à vérifier : « ${d[0].trim()} »` : null);
+      t = (t.slice(0, d.index) + ' ' + t.slice(d.index + d[0].length)).replace(/^[\s:–\-]*(sprint|course|footing|fractionne|fractionné|endurance)?[\s:–\-]*/i, (m, k) => { if (k && !/sprint/i.test(k)) cur.kind = /frac/i.test(k) ? 'interval' : /endu/i.test(k) ? 'endurance' : 'run'; return ''; }).trim();
+      if (!t) continue;
+    } else if (!cur) push(null, null);
+    if (/footing|course|endurance|sortie/i.test(t) && !cur.blocks.length && !/sprint/i.test(t)) cur.kind = /endurance|longue/i.test(t) ? 'endurance' : 'run';
+    if (/fractionn/i.test(t)) cur.kind = 'interval';
+    cur.notes = [cur.notes, t].filter(Boolean).join('\n').slice(0, 1500);
+    let s = ` ${t.toLowerCase().replace(/,(?=\d)/g, '.')} `, rest = null;
+    s = s.replace(/(?:repos|r[ée]cup(?:[ée]ration)?|rest)\s*:?\s*(\d+(?:\.\d+)?)\s*(min|mn|m|'|s|sec)?/, (m, n, u) => { rest = Math.round(Number(n) * (/^s/.test(u || '') ? 1 : 60)); return ' '; }).replace(/\d+\s*%/g, ' ');
+    const km = s.match(/(\d+(?:\.\d+)?)\s*km\b/);
+    if (km) {
+      if (cur.kind === 'sprint') cur.kind = 'run';
+      cur.km = Number(km[1]);
+      const du = s.match(/\b(\d{1,2})\s*h\s*(\d{1,2})?|\b(\d{1,3}):(\d{2})(?::(\d{2}))?|\b(\d{1,3})\s*(?:min|mn)\b/);
+      if (du) cur.dur = du[1] ? Number(du[1]) * 3600 + Number(du[2] || 0) * 60 : du[3] ? (du[5] ? Number(du[3]) * 3600 + Number(du[4]) * 60 + Number(du[5]) : Number(du[3]) * 60 + Number(du[4])) : Number(du[6]) * 60;
+      continue;
+    }
+    // blocs « 4x60 » / « 100m », puis les chronos qui les suivent (ou qui les précèdent s'il n'y a qu'un bloc)
+    const re = /(\d{1,2})\s*[x×*]\s*(\d{2,4})(?:\s*m\b)?(?!\.\d)|\b(\d{2,4})\s*m\b/g, B = [];
+    let m;
+    while ((m = re.exec(s))) B.push({ i: m.index, e: re.lastIndex, reps: m[1] ? Number(m[1]) : null, dist: Number(m[2] || m[3]) });
+    const nums = (a) => [...a.matchAll(/(?<![\d.])(\d{1,3}(?:\.\d{1,2})?)(?:\s*(?:s|sec|secondes?)\b)?(?![\d.])/g)].map((x) => ({ v: Number(x[1]), sure: /\.|s/.test(x[0]) }));
+    B.forEach((b, i) => {
+      let T = nums(s.slice(b.e, B[i + 1]?.i ?? s.length));
+      if (!T.length && B.length === 1) T = nums(s.slice(0, b.i));
+      const plaus = (x) => x.v >= b.dist / 12 && x.v <= b.dist / 2, times = T.filter((x) => plaus(x) && (x.sure || T.length > 1)).map((x) => x.v);
+      if (T.some((x) => !plaus(x))) cur.doubts.push(`Nombre pas compris après ${b.dist} m`);
+      const reps = Math.min(30, b.reps || times.length || 1);
+      if (times.length > 1 && times.length !== reps) cur.doubts.push(`${reps} × ${b.dist} m mais ${times.length} chronos`);
+      if (times.length === 1 && reps > 1) cur.doubts.push(`Un seul chrono pour ${reps} × ${b.dist} m : le même à chaque fois ?`);
+      cur.blocks.push({ dist: b.dist, reps: Math.max(reps, Math.min(30, times.length)), rest, times });
+    });
+    if (!B.length) {
+      const T = nums(s).filter((x) => x.sure).map((x) => x.v);
+      if (T.length > 1 || (T.length && /sprint|max|chrono/.test(s))) { cur.blocks.push({ dist: null, reps: T.length, rest, times: T }); cur.doubts.push('Distance absente : à compléter'); }
+    }
+    if (cur.blocks.length && cur.blocks.every((b) => b.dist >= 200) && cur.kind === 'sprint') cur.kind = 'interval';
+  }
+  return out.filter((x) => x.blocks.length || x.km);
 }

@@ -47,7 +47,7 @@ Rythme réglable dans Réglages → Progression : **Débutant / Standard / Prude
 En haut de chaque séance : **Surcharge** = séries pré-remplies avec l'objectif du jour (plan du Big, sinon l'algorithme), tu valides ✓ ou tu corriges. **Libre** = champs vides (la colonne « Préc. » reste). Mode par défaut dans Réglages.
 
 ### Images des exercices
-Chaque exercice a son image 3D (muscle principal en rouge, muscles secondaires en orange). Les images ont été créées pour l'appli : le corps vient de MakeHuman (domaine public, CC0). **Touche la grande image** d'un exercice pour l'ouvrir en plein écran : pince pour zoomer, glisse, double-touche. Elles sont regroupées en planches (`exos-mini.webp` et `exos-hd1` à `exos-hd22`) dans `img/` et se téléchargent une seule fois, en arrière-plan.
+Chaque exercice a son image 3D (muscle principal en rouge, muscles secondaires en orange). Les images ont été créées pour l'appli : le corps vient de MakeHuman (domaine public, CC0). **Touche la grande image** d'un exercice pour l'ouvrir en plein écran : pince pour zoomer, glisse, double-touche. Elles sont regroupées en planches dans `img/` et se téléchargent une seule fois, en arrière-plan.
 
 ### Types de série
 Touche le numéro d'une série : **Normale**, **Échauffement** (É : exclu du volume, des records et de la progression) ou **Dégressive** (D : la descente compte pour une seule série effective avec celle d'avant).
@@ -96,6 +96,18 @@ Tractions, dips, pompes… : plus de choix « lesté / assisté ». Le bouton **
 
 ### Séances passées et import de carnets
 **Fonte → Ajouter une séance passée** : à la main (date, heure, durée), ou en important un texte, un fichier .txt/.md (Notes iPhone, Samsung Notes) ou une photo de carnet. Le Big transcrit **sans rien inventer** (valeur illisible = laissée vide et surlignée) ; tu vérifies tout sur un écran de contrôle avant d'enregistrer. Sans le Big, l'import texte marche avec une ligne par exo (« DC barre 3x8 60kg », « Tractions 8/7/6 »).
+
+### Ton personnage
+À la création du profil, ou dans **Réglages → Ton personnage** : homme ou femme, 5 couleurs de peau, et la coupe (dégradé, middle part, boucles, rasé ; queue de cheval, carré, chignon). Toutes les images d'exercices suivent. Chaque téléphone ne garde que les images de ses personnages.
+
+### Ressenti, exo par exo
+Sous chaque exo, le bouton **Ressenti** active ou coupe la question après ✓. Il est coupé au départ pour une séance passée. Toucher le **numéro** d'une série sert toujours à choisir échauffement ou dégressive, et à noter le ressenti.
+
+### Rangs
+Le rang global se calcule sur les muscles évalués, et reste « provisoire » tant qu'il en manque ou qu'un muscle n'a qu'une séance. Touche un muscle du polygone pour voir les exos qui comptent.
+
+### Anciennes sorties de course et de sprint
+**Foulée → Ajouter une séance passée** : à la main, en collant un texte, un fichier ou une photo. Exemple : `12/11 sprint` puis `4x60 m 7,8 7,7 7,9 7,8 repos 3 min`. Tout se vérifie avant d'enregistrer, et ce qui est douteux est signalé. Il faut le relais v1.10 pour la lecture par le Big.
 
 ### Modifier une séance déjà faite
 **Fonte → Historique → la séance → Modifier la séance** : nom, date, durée, notes, séries (charge, reps, type, ressenti, ordre), variante, exercice, ajout ou retrait. Rien ne change avant **Enregistrer**, et **Annuler** apparaît juste après. Si tu corriges une prise ou un exercice, un interrupteur propose de corriger aussi les autres séances. Records, rangs et XP se recalculent. Le bilan du Big de cette séance est signalé comme ancien ; tu peux le refaire (1 question).
@@ -240,7 +252,7 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/exercises.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v2.1.1` → `fonte-v2.1.2`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v2.2.0` → `fonte-v2.2.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```

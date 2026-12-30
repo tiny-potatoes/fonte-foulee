@@ -1,4 +1,5 @@
-import { IMGS, THUMB_GRID } from './imgs.js';
+import * as P3 from './perso.js';
+import { IMGS } from './imgs.js';
 import { isoToDate, h, icon, todayISO, fmt, fmtSigned, fmtDate, fmtDateLong, relDay, daysBetween, addDays, parseNum, fmtDur, fmtRest,
   uid, norm, toast, download, sleep } from './util.js';
 import * as S from './store.js';
@@ -14,7 +15,7 @@ import * as N from './nutri.js';
 import * as P from './push.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '2.1.1';
+const VERSION = '2.2.0';
 const root = document.getElementById('app');
 let db = null;
 const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
@@ -110,24 +111,30 @@ const IMG_ALT = { 'row-machine': 'seatedrow-machine', 'row-poulie': 'seatedrow-p
 function imgKey(ex, v) {
   if (!ex || ex.custom || !ex.id.startsWith('p-')) return null;
   const id = ex.id.slice(2), e = v?.equip || ex.equip;
-  let k = id === 'chest-press' ? `chest-press-${v?.style || 'horizontale'}` : id === 'curl' && e === 'haltere' && v?.grip === 'neutre' ? 'curl-marteau' : `${id}-${e}`;
+  let k = id === 'chest-press' ? `chest-press-${v?.style || 'horizontale'}` : id === 'legcurl' && v?.style !== 'couche' ? 'legcurl-machine-assis' : id === 'curl' && e === 'haltere' && v?.grip === 'neutre' ? 'curl-marteau' : `${id}-${e}`;
   k = IMG_ALT[k] || k;
-  return IMGS[k] ? k : Object.keys(IMGS).find((x) => x.startsWith(id + '-') && ex.equips.some((q) => x === `${id}-${q}`)) || null;
+  return IMGS[k] != null ? k : Object.keys(IMGS).find((x) => x.startsWith(id + '-') && ex.equips.some((q) => x === `${id}-${q}`)) || null;
 }
-function ExoImg(ex, v, big = false) {
+// Peint l'image du bon personnage : tout de suite si la planche suffit, sinon dès que l'assemblage est prêt
+function paintExo(el, i, big, per) {
+  const cell = (url, cols, rows, n) => { const c = n % cols, r = Math.floor(n / cols); el.style.backgroundImage = `url("${url}")`; el.style.backgroundSize = `${cols * 100}% ${rows * 100}%`; el.style.backgroundPosition = `${cols > 1 ? (c / (cols - 1)) * 100 : 0}% ${rows > 1 ? (r / (rows - 1)) * 100 : 0}%`; };
+  const sheet = (a) => (big ? cell(P3.hdUrl(a, i), 2, 2, i % 4) : cell(P3.miniUrl(a), P3.THUMB_GRID.cols, P3.THUMB_GRID.rows, i));
+  if (big ? P3.plainBig(per) : P3.plainMini(per)) return sheet(per);
+  (big ? P3.bigImage(per, i) : P3.miniImage(per)).then((u) => (big ? cell(u, 1, 1, 0) : cell(u, P3.THUMB_GRID.cols, P3.THUMB_GRID.rows, i)), () => sheet({ ...per, skin: 'neutre', cut: P3.CUTS[per.sx][0][0] }));
+}
+function ExoImg(ex, v, big = false, per = P3.persoOf(me())) {
   const k = imgKey(ex, v);
   if (!k) return big ? null : h('span', { class: 'exo-img none' }, icon('dumbbell', 24));
-  const i = IMGS[k], g = big ? { cols: 2, rows: 2, url: `img/exos-hd${Math.floor(i / 4) + 1}.webp`, n: i % 4 } : { ...THUMB_GRID, url: 'img/exos-mini.webp', n: i };
-  const c = g.n % g.cols, r = Math.floor(g.n / g.cols), rows = g.rows;
-  return h(big ? 'button' : 'span', { class: 'exo-img' + (big ? ' big' : ''), type: big ? 'button' : null, 'aria-hidden': big ? null : 'true', 'aria-label': big ? `${ex.name}, muscle travaillé en rouge. Toucher pour agrandir` : null, onclick: big ? () => openZoom(ex, v) : null,
-    style: { backgroundImage: `url("${g.url}")`, backgroundSize: `${g.cols * 100}% ${rows * 100}%`, backgroundPosition: `${g.cols > 1 ? (c / (g.cols - 1)) * 100 : 0}% ${rows > 1 ? (r / (rows - 1)) * 100 : 0}%` } });
+  const el = h(big ? 'button' : 'span', { class: 'exo-img' + (big ? ' big' : ''), type: big ? 'button' : null, 'aria-hidden': big ? null : 'true', 'aria-label': big ? `${ex.name}, muscle travaillé en rouge. Toucher pour agrandir` : null, onclick: big ? () => openZoom(ex, v, per) : null });
+  paintExo(el, IMGS[k], big, per);
+  return el;
 }
 // Image en grand : pincer pour zoomer, glisser, double-toucher
-function openZoom(ex, v) {
-  const pic = ExoImg(ex, v, true);
-  if (!pic) return;
+function openZoom(ex, v, per = P3.persoOf(me())) {
+  const k = imgKey(ex, v);
+  if (!k) return;
   const im = h('div', { class: 'zoom-img', role: 'img', 'aria-label': ex.name });
-  im.style.backgroundImage = pic.style.backgroundImage; im.style.backgroundSize = pic.style.backgroundSize; im.style.backgroundPosition = pic.style.backgroundPosition;
+  paintExo(im, IMGS[k], true, per);
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const box = h('div', { class: 'zoom-box' }, im);
   const ov = h('div', { class: 'zoom', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${ex.name} en grand` }, h('button', { class: 'icon-btn zoom-x', type: 'button', 'aria-label': 'Fermer', onclick: () => close() }, icon('x', 22)), box, h('p', { class: 'zoom-cap' }, ex.name));
@@ -383,9 +390,10 @@ function StrengthPolygon(p) {
   const bw = mine(db.weights).sort(byDate).at(-1)?.kg;
   const prof = bw ? L.strengthProfile(db, p.id, bw, p.sex) : null;
   return prof?.rated ? [
-    h('div', { class: 'level-top' }, h('div', {}, h('p', { class: 'label' }, 'Polygone de force'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles évalués · rang global`)),
+    h('div', { class: 'level-top' }, h('div', {}, h('p', { class: 'label' }, 'Polygone de force'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles évalués · rang ${prof.prov ? 'provisoire' : 'global'}`)),
       h('span', { class: 'rk-big rk-' + prof.overall }, prof.overall)),
-    Radar(prof),
+    Radar(prof, openRankHelp),
+    prof.rated < prof.zones.length ? h('p', { class: 'hint center' }, 'Touche un muscle pour voir comment le noter.') : null,
   ] : h('p', { class: 'hint' }, bw ? 'Fais une séance avec des exos de la bibliothèque pour révéler ton polygone de force.' : 'Pèse-toi pour révéler ton polygone de force (calculé par rapport à ton poids).');
 }
 // Polygone coureur : départ, vitesse, allonge, endurance, volume, régularité
@@ -524,7 +532,21 @@ function openWeeklyBilan(ws = bilanWeek()) {
   ], { full: true });
 }
 // =============================================================== Niveau (polygone D → S)
-function Radar(prof) {
+// Quels exos donnent un rang à ce muscle ?
+function openRankHelp(z) {
+  const free = new Set(['barre', 'ez', 'haltere', 'pdc', 'kb', 'disque']);
+  openSheet(z.label, () => [
+    h('div', { class: 'level-top' }, h('p', { class: 'muted' }, !z.rank ? 'Pas encore évalué.' : `Rang ${z.rank}${z.est ? ' estimé' : ''}${z.prov ? ', provisoire (une seule séance)' : ''}, surtout grâce à : ${z.ex}.`), h('span', { class: 'rk rk-' + (z.rank || 'none') }, z.rank || '–')),
+    h('p', { class: 'label' }, 'Les exos qui comptent'),
+    h('div', { class: 'list' }, L.rankingExos(db, z.z).map(({ ex, equips }) => {
+      const a = equips.filter((q) => free.has(q)), b = equips.filter((q) => !free.has(q));
+      return h('div', { class: 'row with-img static' }, ExoImg(ex, L.normVariant(ex, { equip: equips[0] })), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, ex.name),
+        h('span', { class: 'row-sub' }, [a.length ? a.map((q) => L.EQUIP[q]).join(', ') : null, b.length ? `${b.map((q) => L.EQUIP[q]).join(', ')} : estimé, B au maximum` : null].filter(Boolean).join(' · '))));
+    })),
+    h('p', { class: 'hint' }, 'Il suffit d’une série validée de 15 reps ou moins, hors échauffement, dans les 120 derniers jours. À partir de deux séances, le rang n’est plus provisoire. Tes exos perso n’ont pas de barème.'),
+  ]);
+}
+function Radar(prof, onZone) {
   const N = prof.zones.length, cx = 170, cy = 150, R = 100;
   const pt = (i, r) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / N; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; };
   const ring = (k) => prof.zones.map((_, i) => pt(i, (R * k) / 5).map((v) => v.toFixed(1)).join(',')).join(' ');
@@ -541,6 +563,7 @@ function Radar(prof) {
     const anchor = Math.abs(lx - cx) < 8 ? 'middle' : lx > cx ? 'start' : 'end';
     kids.push(h('svg:text', { x: lx, y: ly - 2, 'text-anchor': anchor, class: 'rd-lab' }, z.label.split(' ')[0]));
     kids.push(h('svg:text', { x: lx, y: ly + 15, 'text-anchor': anchor, class: 'rd-rank rk-' + (z.rank || 'none') }, z.rank || '–'));
+    if (onZone) kids.push(h('svg:rect', { x: anchor === 'middle' ? lx - 34 : anchor === 'start' ? lx - 6 : lx - 62, y: ly - 17, width: 68, height: 40, class: 'rd-hit', role: 'button', tabindex: '0', 'aria-label': `${z.label} : ${z.rank || 'non évalué'}. Voir les exos`, onclick: () => onZone(z), onkeydown: (e) => { if (e.key === 'Enter') onZone(z); } }));
   });
   return h('svg:svg', { viewBox: '0 0 340 300', class: 'radar', role: 'img', 'aria-label': 'Polygone de force : ' + prof.zones.map((z) => `${z.label} ${z.rank || 'non évalué'}`).join(', ') }, kids);
 }
@@ -586,12 +609,12 @@ function LevelPanel(p) {
   return [
     h('div', { class: 'card level-card' },
       h('div', { class: 'level-top' },
-        h('div', {}, h('p', { class: 'label' }, 'Niveau global'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles évalués`)),
+        h('div', {}, h('p', { class: 'label' }, 'Niveau global'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles évalués${prof.prov ? ' · provisoire' : ''}`)),
         h('span', { class: 'rk-big rk-' + prof.overall }, prof.overall)),
-      Radar(prof)),
+      Radar(prof, openRankHelp)),
     h('div', { class: 'list' }, prof.zones.map((z) => h('div', { class: 'lvl-row' },
       h('span', { class: 'rk rk-' + (z.rank || 'none') }, z.rank || '–'),
-      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, z.label, z.est ? [' ', h('span', { class: 'tag' }, 'estimé')] : null),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, z.label, z.est ? [' ', h('span', { class: 'tag' }, 'estimé')] : null, z.prov ? [' ', h('span', { class: 'tag' }, 'provisoire')] : null),
         h('span', { class: 'row-sub' }, !z.rank ? 'Pas encore évalué' : z.est ? `Vu seulement sur machine (${z.ex}) : plafonné à B. ${z.canCal ? 'Calibre-la plus bas, ou fais' : 'Fais aussi'} un exo à la barre, aux haltères ou au poids du corps.` : z.next
           ? (z.next.assist ? `${z.next.rank} : 1RM avec au plus ${fmt(L.roundKg(-z.next.kg1rm), 1)} kg d’aide — ${z.ex}` : `${z.next.rank} : 1RM ${fmt(L.roundKg(z.next.kg1rm), 1)} kg ≈ ${fmt(L.roundKg(z.next.kg1rm / (1 + 8 / 30)), 1)} kg × 8 — ${z.ex}`)
           : z.score >= 4 ? `Rang max atteint — ${z.ex}` : `Pour le rang S, il faut aussi un exo polyarticulaire (développé, tirage, squat…)`)),
@@ -780,6 +803,7 @@ function ExerciseCard(p, w, it, idx) {
       it.note ? null : Btn('Note', () => editNote(it), 'small ghost', 'edit'),
       Btn('Série', () => { const pr = it.sets.at(-1), drop = pr?.t === 'd'; it.sets.push({ kg: drop && pr.kg > 0 ? L.roundTo(pr.kg * 0.8, L.incFor(ex, v.equip)) : pr?.kg ?? null, reps: pr?.reps ?? null, rpe: null, done: false, ...(drop ? { t: 'd' } : {}) }); save(); render(); }, 'small ghost', 'plus'),
       !w.items[idx + 1] || w.items[idx + 1].group !== it.group || !it.group ? Btn('Superset', () => addSuperset(p, w, idx), 'small ghost', 'link') : null,
+      Btn('Ressenti', () => { it.ask = !asksFeel(w, it); save(); render(); toast(it.ask ? 'Ressenti demandé après chaque série' : 'Ressenti non demandé pour cet exo'); }, 'small ghost feel-tg' + (asksFeel(w, it) ? ' on' : ''), asksFeel(w, it) ? 'check' : null, { 'aria-pressed': String(!!asksFeel(w, it)) }),
       it.sets.length > 1 ? Btn('Retirer', () => { it.sets.pop(); save(); render(); }, 'small ghost muted-btn') : null));
 }
 // Choix de la variante : matériel, prise, écartement, unilatéral, machine.
@@ -788,12 +812,12 @@ function openVariantSheet(ex, v0, onDone, opts = {}) {
   const machines = L.usedMachines(db, me().id);
   openSheet(ex.name, (sh) => [
     ExoImg(ex, v, true),
-    ex.styles ? [h('p', { class: 'label' }, 'Type de presse'), Chips(ex.styles.map((s) => [s, L.STYLES[s]]), v.style || ex.styles[0], (x) => { v.style = x; sh.refresh(); }, 'wrap')] : null,
+    ex.styles ? [h('p', { class: 'label' }, ex.stylesLabel || 'Position'), Chips(ex.styles.map((s) => [s, L.STYLES[s]]), v.style || ex.styles[0], (x) => { v.style = x; sh.refresh(); }, 'wrap')] : null,
     ex.equips.length > 1 ? [h('p', { class: 'label' }, 'Matériel'), Chips(ex.equips.map((e) => [e, L.EQUIP[e]]), v.equip, (x) => { v.equip = x; sh.refresh(); }, 'wrap')] : null,
     ex.grips ? [h('p', { class: 'label' }, 'Prise'), Seg(ex.grips.map((g) => [g, L.GRIPS[g]]), v.grip || ex.grips[0], (x) => { v.grip = x; sh.refresh(); })] : null,
     ex.widths ? [h('p', { class: 'label' }, 'Écartement'), Seg(Object.entries(L.WIDTHS), v.width || 'normale', (x) => { v.width = x; sh.refresh(); })] : null,
-    ex.uniOk ? h('div', { class: 'card tight toggle-row' },
-      h('div', {}, h('strong', {}, 'Charge par côté'), h('p', { class: 'muted small' }, ex.muscle === 'Jambes' ? 'Une jambe à la fois : note la charge d’un seul côté' : 'Un bras à la fois, ou machine à bras indépendants : note la charge d’un seul côté')),
+    L.uniOkFor(ex, v.equip) ? h('div', { class: 'card tight toggle-row' },
+      h('div', {}, h('strong', {}, 'Charge par côté'), h('p', { class: 'muted small' }, ex.solo && v.equip === 'haltere' ? 'Désactivé : un seul haltère tenu à deux mains. Activé : un bras à la fois, ou un haltère par main' : ex.uniFor ? 'Machine à disques : note les disques d’un seul côté' : ex.muscle === 'Jambes' ? 'Une jambe à la fois, ou disques de chaque côté : note la charge d’un seul côté' : 'Un bras à la fois, ou machine à bras indépendants : note la charge d’un seul côté')),
       h('button', { class: 'switch' + (v.uni ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(!!v.uni), 'aria-label': 'Charge par côté', onclick: () => { v.uni = !v.uni; sh.refresh(); } }, h('span', {}))) : null,
     L.MACHINE_EQUIPS.includes(v.equip) ? (() => {
       const brands = [...new Set([...machines, ...L.MACHINE_BRANDS])];
@@ -890,7 +914,7 @@ function SetRow(ex, it, s, si, best, prev, v) {
   // Numéro = pastille du ressenti (toucher) et poignée pour réordonner (glisser).
   const nb = it.sets.slice(0, si + 1).filter(L.isWork).length;
   const idx = h('button', { class: 'idx-btn' + (s.t ? ' t-' + s.t : '') + (f && s.t !== 'w' ? ' f' + f[0] : ''), type: 'button', 'aria-label': `${s.t ? SET_TYPES[s.t] : 'Série ' + nb}, ressenti : ${f ? f[1] : 'non renseigné'}. Glisser pour déplacer`,
-    onclick: (e) => { if (dragJustEnded) { e.preventDefault(); return; } openFeel(s); } }, s.t === 'w' ? 'É' : s.t === 'd' ? 'D' : String(nb));
+    onclick: (e) => { if (dragJustEnded) { e.preventDefault(); return; } openFeel(s, false, render, { n: si + 1 }); } }, s.t === 'w' ? 'É' : s.t === 'd' ? 'D' : String(nb));
   if (it.sets.length > 1) attachSetDrag(idx, it, si);
   const prevBtn = prev ? h('button', { class: 'prev', type: 'button', 'aria-label': `Séance précédente : ${L.kgLabel(v, prev.kg || 0)} × ${prev.reps}. Toucher pour recopier`,
     onclick: () => { s.kg = prev.kg || 0; s.reps = prev.reps; if (prev.band) s.band = prev.band; else delete s.band; save(); render(); } }, `${prev.band || kgShort(v, prev.kg || 0)} × ${prev.reps}`) : h('span', { class: 'prev none' }, '–');
@@ -906,7 +930,7 @@ function SetRow(ex, it, s, si, best, prev, v) {
             toast(`Enchaîne : ${L.getEx(db, nx.exId).name}`);
             setTimeout(() => document.querySelectorAll('.ex-card')[i + 1]?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
           }
-          if (db.settings.askFeel && s.t !== 'w') setTimeout(() => openFeel(s, true), 250);
+          if (asksFeel(w, it) && s.t !== 'w') setTimeout(() => openFeel(s, true, render, { it }), 250);
           const bw = L.bodyWeight(db, me().id);
           const e = L.e1rm(L.totalLoad({ ...v, uni: false, equip: v.equip === 'haltere' ? 'machine' : v.equip }, s.kg, bw), s.reps);
           if (!s.t && best > 0 && e > best + 0.01) toast(`Record ! 1RM estimé ${fmt(e)} kg`, 'pr');
@@ -926,18 +950,22 @@ const FEEL = [
 const feelLabel = (v) => { const f = FEEL.find((x) => x[0] === v); return f ? `${f[1]} (${f[4]} en réserve)` : undefined; };
 const rirToRpe = (r) => (r >= 4 ? 6 : r === 3 ? 7 : r === 2 ? 8 : r === 1 ? 9 : 10);
 const SET_TYPES = { w: 'Échauffement', d: 'Dégressive' };
-function openFeel(set, auto = false, done = render) {
-  const sh = openSheet('Comment tu te sens ?', () => [
+// Demander le ressenti après ✓ ? Réglage propre à l'exo ; au départ : réglage général, et jamais pour une séance passée
+const asksFeel = (w, it) => it.ask ?? (w?.past ? false : db.settings.askFeel);
+function openFeel(set, auto = false, done = render, { n, it } = {}) {
+  const sh = openSheet(auto ? 'Comment tu te sens ?' : `Série ${n || ''} : type et ressenti`.replace('  ', ' '), () => [
+    auto ? null : h('p', { class: 'label' }, 'Type de série'),
     Seg([['', 'Normale'], ['w', 'Échauffement'], ['d', 'Dégressive']], set.t || '', (t) => { if (t) set.t = t; else delete set.t; save(); done(); sh.refresh(); }),
     h('p', { class: 'hint' }, set.t === 'w' ? 'Échauffement : noté, mais ne compte ni dans le volume, ni dans les records, ni dans ta progression.' : set.t === 'd' ? 'Dégressive : la descente compte avec la série juste avant, pour une seule série effective. Ton prochain objectif ne change pas.'
       : 'Ton ressenti juste après la série aide l’appli (et le Big) à savoir s’il faut monter la charge ou consolider.'),
+    auto || set.t === 'w' ? null : h('p', { class: 'label' }, 'Ressenti (facultatif)'),
     set.t === 'w' ? Btn('OK', () => closeSheet(sh), 'primary wide', 'check') : h('div', { class: 'feel-list' }, FEEL.map(([v, lab, , why, rir]) => h('button', { class: 'feel-opt f' + v + (set.rpe === v ? ' on' : ''), type: 'button',
       onclick: () => { set.rpe = v; save(); closeSheet(sh); done(); } }, h('span', { class: 'feel-dot' }), h('span', { class: 'feel-txt' }, h('strong', {}, lab), h('small', {}, why)),
       h('span', { class: 'feel-rir', 'aria-label': `${rir} reps en réserve` }, rir, h('small', {}, 'RIR'))))),
     set.t === 'w' ? null : h('p', { class: 'hint' }, 'RIR = reps en réserve : combien tu aurais encore pu en faire.'),
     h('div', { class: 'row2' },
       set.rpe != null ? Btn('Effacer', () => { set.rpe = null; save(); closeSheet(sh); done(); }, 'ghost') : Btn(auto ? 'Passer' : 'Annuler', () => closeSheet(sh), 'ghost'),
-      auto ? Btn('Ne plus demander', () => { db.settings.askFeel = false; save(); closeSheet(sh); toast('Réactivable dans les réglages'); }, 'ghost muted-btn') : null),
+      auto && it ? Btn('Pas pour cet exo', () => { it.ask = false; save(); closeSheet(sh); done(); toast('Touche « Ressenti » sous l’exo pour le réactiver'); }, 'ghost muted-btn') : null),
   ]);
 }
 function lastNote(pid, exId) {
@@ -1130,7 +1158,7 @@ function openVoice() {
           try {
             const list = L.allExercises(db).map((e) => `${e.id} = ${e.name} [${e.equips.join(', ')}]`).join('\n');
             const cur = w.items.map((it, i) => `${i}${i === voiceTargetIdx(w) ? ' (en cours)' : ''} : ${exTitle(it)} — ${it.sets.map((s) => `${s.done ? '✓' : '·'}${s.kg ?? '?'}×${s.reps ?? '?'}`).join(' ')}`).join('\n') || 'aucun exercice';
-            const a = await C.raw({ proxy: BIG_PROXY_URL || null, code: db.settings.accessCode, key: db.settings.aiKey, model: 'claude-haiku-5-5', system: C.VOICE_SYSTEM, task: 'voice', max_tokens: 600,
+            const a = await C.raw({ proxy: BIG_PROXY_URL || null, code: db.settings.accessCode, key: db.settings.aiKey, model: 'claude-haiku-5-5', system: C.VOICE_SYSTEM, task: 'voice', max_tokens: 2000,
               content: `Exercices disponibles :\n${list}\n\nSéance en cours :\n${cur}\n\nPhrase : « ${st.text} »`, signal: AbortSignal.timeout?.(30000) });
             const j = JSON.parse(a.slice(a.indexOf('{'), a.lastIndexOf('}') + 1));
             st.big = cleanBigActions(j.actions);
@@ -1245,7 +1273,8 @@ async function fileToJpegB64(file, max = 1600) {
   const url = c.toDataURL('image/jpeg', 0.82);
   return { b64: url.split(',')[1], url };
 }
-function openImport(mode) {
+function openImport(mode, kind = 'fonte') {
+  const run = kind === 'run';
   const st = { text: '', imgs: [], busy: false };
   const go2 = async (sh) => {
     if (st.busy) return;
@@ -1253,6 +1282,11 @@ function openImport(mode) {
     if (mode === 'photo' && !st.imgs.length) return toast('Ajoute une photo');
     if (!bigReady()) {
       if (mode === 'photo') return toast('Le Big doit être connecté pour lire une photo');
+      if (run) {
+        const R = V.parseRuns(st.text);
+        if (!R.length) return toast('Rien reconnu : connecte le Big, ou écris « 12/11 : 4x60 m 7,8 7,7 7,9 7,8 »');
+        closeSheet(sh); openRunReview(R, 'local'); return;
+      }
       const sessions = V.parseLog(db, st.text);
       if (!sessions.length) return toast('Rien reconnu : connecte le Big, ou une ligne par exo (ex. « DC 3x8 60kg »)');
       closeSheet(sh); openImportReview(sessions.map((x) => ({ ...x, source: x.src.join('\n') })), 'local');
@@ -1263,9 +1297,16 @@ function openImport(mode) {
       const content = mode === 'photo'
         ? [...st.imgs.map((i) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: i.b64 } })), { type: 'text', text: 'Transcris toutes les séances visibles sur ces images.' }]
         : `Transcris ce carnet :\n\n${st.text.slice(0, 40000)}`;
-      const a = await C.raw({ proxy: BIG_PROXY_URL || null, code: db.settings.accessCode, key: db.settings.aiKey, model: db.settings.aiModel, system: C.IMPORT_SYSTEM(new Date().getFullYear()),
-        content, max_tokens: 4000, task: 'import', signal: AbortSignal.timeout?.(120000) });
+      const a = await C.raw({ proxy: BIG_PROXY_URL || null, code: db.settings.accessCode, key: db.settings.aiKey, model: db.settings.aiModel, system: (run ? C.IMPORT_RUN_SYSTEM : C.IMPORT_SYSTEM)(new Date().getFullYear()),
+        content, max_tokens: 12000, task: run ? 'importrun' : 'import', signal: AbortSignal.timeout?.(120000) });
+      if (run && !a.includes('"sessions"')) throw new Error('Ton relais ne sait pas encore lire les courses : mets à jour worker.js (v1.10)');
       const j = JSON.parse(a.slice(a.indexOf('{'), a.lastIndexOf('}') + 1));
+      if (run) {
+        const R = cleanRunImport(j.sessions);
+        if (!R.length) throw new Error('Aucune sortie trouvée' + (typeof j.remarques === 'string' && j.remarques ? ` : ${j.remarques.slice(0, 160)}` : ''));
+        closeSheet(sh); openRunReview(R, mode, st.imgs.map((i) => i.url), typeof j.remarques === 'string' ? j.remarques.slice(0, 400) : '');
+        return;
+      }
       const sessions = (Array.isArray(j.sessions) ? j.sessions : []).slice(0, 60).map((s) => ({
         date: typeof s.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date) && !isNaN(Date.parse(s.date)) ? s.date : null,
         name: typeof s.name === 'string' ? s.name.slice(0, 60) : '',
@@ -1290,13 +1331,13 @@ function openImport(mode) {
   };
   openSheet(mode === 'photo' ? 'Importer une photo' : 'Importer un texte', (sh) => [
     mode === 'text' ? [
-      h('textarea', { class: 'input', rows: 9, value: st.text, placeholder: '12/03 Push\nDC barre 3x8 60kg\nDips lest 10 : 8, 7, 6\n…', 'aria-label': 'Texte du carnet', oninput: (e) => { st.text = e.target.value; } }),
+      h('textarea', { class: 'input', rows: 9, value: st.text, placeholder: run ? '12/11 sprint\n4x60 m 7,8 7,7 7,9 7,8 repos 3 min\n\n15/11 footing 8,5 km en 45:30\n…' : '12/03 Push\nDC barre 3x8 60kg\nDips lest 10 : 8, 7, 6\n…', 'aria-label': 'Texte du carnet', oninput: (e) => { st.text = e.target.value; } }),
       h('label', { class: 'btn ghost wide small file-btn' }, icon('file', 16), 'Choisir un fichier (.txt, .md)',
         h('input', { type: 'file', accept: '.txt,.md,text/plain,text/markdown', class: 'sr-only', onchange: async (e) => {
           const f = e.target.files?.[0]; if (!f) return;
           if (f.size > 500000) return toast('Fichier trop gros (500 Ko max)');
           st.text = (await f.text()).slice(0, 40000); sh.refresh(); } })),
-      h('p', { class: 'hint' }, bigReady() ? 'Le Big transcrit tout, même un texte en vrac. Tu vérifies avant d’enregistrer.' : 'Sans le Big : une ligne par exo (« DC barre 3x8 60kg », « Tractions 8/7/6 ») et une ligne de date (« 12/03 Push ») par séance.'),
+      h('p', { class: 'hint' }, bigReady() ? 'Le Big transcrit tout, même un texte en vrac. Tu vérifies avant d’enregistrer.' : run ? 'Sans le Big : une date par séance, puis « 4x60 m 7,8 7,7 » ou « 8,5 km en 45:30 ».' : 'Sans le Big : une ligne par exo (« DC barre 3x8 60kg », « Tractions 8/7/6 ») et une ligne de date (« 12/03 Push ») par séance.'),
     ] : [
       h('label', { class: 'btn ghost wide file-btn' }, icon('camera', 18), st.imgs.length ? 'Ajouter une autre photo' : 'Prendre ou choisir une photo',
         h('input', { type: 'file', accept: 'image/*', class: 'sr-only', onchange: async (e) => {
@@ -1591,7 +1632,7 @@ async function finishWorkout() {
 // ---------- Bilan du Big ----------
 let summarySheet = null;
 const debriefState = {}; // wid -> { status: 'loading' | 'error', err }
-function refreshDebrief() { summarySheet?.refresh(); if (ui.tab === 'coach' || (ui.tab === 'muscu' && !db.activeWorkout)) render(); }
+function refreshDebrief() { summarySheet?.refresh(); sheets.forEach((s) => { if (s !== summarySheet && s.body.querySelector('.big-card')) s.refresh(); }); if (ui.tab === 'coach' || (ui.tab === 'muscu' && !db.activeWorkout)) render(); }
 function LastDebrief() {
   const lastW = mine(db.workouts).sort(byDateDesc)[0];
   return lastW && (bigReady() || db.debriefs.some((d) => d.wid === lastW.id)) ? DebriefCard(lastW) : null;
@@ -1632,6 +1673,7 @@ function DebriefCard(w, full = false) {
     md,
     md && !full ? h('button', { class: 'link small', type: 'button', onclick: () => openSheet('Bilan du Big', () => [DebriefCard(w, true)], { full: true }) }, 'Lire tout le bilan') : null,
     !d && !st ? (bigReady() ? Btn('Demander le bilan au Big', () => runDebrief(w), 'ghost wide', 'sparkles') : h('p', { class: 'hint' }, 'Connecte le Big pour recevoir un bilan après chaque séance.')) : null,
+    d && !d.old && !st && full && bigReady() ? h('button', { class: 'link small', type: 'button', onclick: () => runDebrief(w) }, 'Refaire le bilan (1 question)') : null,
     plans.length ? h('div', { class: 'next-plan' }, h('p', { class: 'label' }, icon('flag', 13), ' Prochaine séance'),
       plans.map(({ it, bp }) => h('div', { class: 'np-row' }, h('span', {}, exTitle(it)), h('strong', {}, planTarget(bp.sets, vOf(it)))))) : null,
     plans.length && !full && !db.activeWorkout ? Btn('Lancer la prochaine séance', () => createWorkout(w), 'primary wide', 'play') : null);
@@ -1677,7 +1719,7 @@ function openEditWorkout(w0) {
             h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Retirer ${ex.name}`, onclick: () => { w.items.splice(i, 1); cleanGroups(w); re(); } }, icon('trash', 18))),
           h('div', { class: 'sets' }, it.sets.map((s, si) => {
             const nb = it.sets.slice(0, si + 1).filter(L.isWork).length, fe = FEEL.find((x) => x[0] === s.rpe);
-            const idx = h('button', { class: 'idx-btn' + (s.t ? ' t-' + s.t : '') + (fe && s.t !== 'w' ? ' f' + fe[0] : ''), type: 'button', 'aria-label': `Série ${si + 1} : type et ressenti`, onclick: () => { if (!dragJustEnded) openFeel(s, false, re); } }, s.t === 'w' ? 'É' : s.t === 'd' ? 'D' : String(nb));
+            const idx = h('button', { class: 'idx-btn' + (s.t ? ' t-' + s.t : '') + (fe && s.t !== 'w' ? ' f' + fe[0] : ''), type: 'button', 'aria-label': `Série ${si + 1} : type et ressenti`, onclick: () => { if (!dragJustEnded) openFeel(s, false, re, { n: si + 1 }); } }, s.t === 'w' ? 'É' : s.t === 'd' ? 'D' : String(nb));
             if (it.sets.length > 1) attachSetDrag(idx, it, si, re);
             return h('div', { class: 'set-row edit' }, idx,
               L.isBW(v) ? BWLoad(s, si, re) : numInput(s.kg, (e) => { s.kg = parseNum(e.target.value); }, { class: 'num', placeholder: '0', 'aria-label': `Charge série ${si + 1}` }),
@@ -1987,6 +2029,7 @@ function Sprint(p) {
     PageHead('Foulée', 'Course, endurance, fractionné, sprint.'),
     h('div', { class: 'kind-grid' }, Object.entries(L.RUN_KINDS).map(([k, v]) => h('button', { class: 'kind-btn', type: 'button', onclick: () => openRunEditor({ kind: k }) },
       h('span', { class: 'kind-ic' }, icon(KIND_IC[k], 20)), h('strong', {}, v.short), h('small', {}, v.desc)))),
+    Btn('Ajouter une séance passée', openPastRun, 'ghost wide small', 'calendar'),
     done.length ? h('div', { class: 'grid3' },
       Stat({ label: 'Ce mois-ci', value: fmt(kmMonth, 1), unit: 'km', tone: 'orange' }),
       Stat({ label: 'Sorties', value: String(done.length), tone: 'orange' }),
@@ -2020,15 +2063,101 @@ function openRunPicker() {
   openSheet('Noter une sortie', (sh) => [h('div', { class: 'list' }, Object.entries(L.RUN_KINDS).map(([k, v]) =>
     Row({ ic: KIND_IC[k], tone: 'orange', title: v.label, sub: v.desc, onclick: () => { closeSheet(sh); openRunEditor({ kind: k }); } })))]);
 }
+function openPastRun() {
+  const sh = openSheet('Ajouter une séance passée', () => [
+    h('p', { class: 'hint' }, 'Sprint, fractionné, footing : pour une sortie oubliée, ou pour reprendre tes anciennes notes.'),
+    h('div', { class: 'list' },
+      Row({ ic: 'edit', tone: 'orange', title: 'À la main', sub: 'Choisis la date et le type, puis tes chronos ou ta distance', onclick: () => { closeSheet(sh); openPastRunManual(); } }),
+      Row({ ic: 'file', tone: 'violet', title: 'Importer un texte ou un fichier', sub: 'Note de téléphone, fichier .txt / .md', onclick: () => openImport('text', 'run') }),
+      Row({ ic: 'camera', tone: 'violet', title: 'Importer une photo', sub: 'Carnet ou capture d’écran (le Big transcrit)', onclick: () => openImport('photo', 'run') })),
+  ]);
+}
+function openPastRunManual(date0 = addDays(todayISO(), -1), kind0 = 'sprint') {
+  const f = { date: date0, kind: kind0 };
+  const sh = openSheet('Séance passée', () => [
+    Field('Date', h('input', { class: 'input', type: 'date', value: f.date, max: todayISO(), onchange: (e) => { f.date = e.target.value; } })),
+    h('p', { class: 'label' }, 'Type'),
+    Chips(Object.entries(L.RUN_KINDS).map(([k, v]) => [k, v.short]), f.kind, (k) => { f.kind = k; sh.refresh(); }, 'wrap orange'),
+    Btn('Continuer', () => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date) || f.date > todayISO()) return toast('Choisis une date passée');
+      closeSheet(sh); openRunEditor({ kind: f.kind, date: f.date, past: true });
+    }, 'primary wide orange', 'right'),
+  ]);
+}
+// Réponse du Big → valeurs sûres uniquement (tout le reste est écarté ou signalé)
+function cleanRunImport(list) {
+  const num = (v, a, b) => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) && n >= a && n <= b ? n : null; };
+  return (Array.isArray(list) ? list : []).slice(0, 80).map((s) => {
+    const date = typeof s?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date) && !isNaN(Date.parse(s.date)) ? s.date : null;
+    const doubts = (Array.isArray(s?.doutes) ? s.doutes : []).filter((x) => typeof x === 'string' && x.trim()).slice(0, 6).map((x) => x.slice(0, 200));
+    if (date && date > todayISO()) doubts.push('Date dans le futur');
+    const blocks = (Array.isArray(s?.blocks) ? s.blocks : []).slice(0, 20).map((b) => {
+      const times = (Array.isArray(b?.times) ? b.times : []).slice(0, 30).map((t) => num(t, 0.5, 900)).filter(Boolean);
+      return { dist: num(b?.dist, 5, 2000) && Math.round(b.dist), reps: Math.max(times.length, Math.round(num(b?.reps, 1, 30) || 1)), rest: num(b?.rest, 0, 1800), times };
+    });
+    const kind = L.RUN_KINDS[s?.kind] ? s.kind : blocks.length ? 'sprint' : 'run';
+    return { date: date && date <= todayISO() ? date : null, kind, title: typeof s?.title === 'string' ? s.title.slice(0, 60) : '', km: num(s?.km, 0.01, 500), dur: num(s?.dur, 1, 86400) && Math.round(s.dur), blocks,
+      notes: typeof s?.notes === 'string' ? s.notes.slice(0, 1500) : '', doubts };
+  }).filter((s) => s.blocks.length || s.km || s.dur);
+}
+function openRunReview(list, mode, imgs = [], remarks = '') {
+  const T = list.map((s) => ({ ...s, keep: true }));
+  const txt = (a) => a.map((t) => String(t).replace('.', ',')).join('  ');
+  const sh = openSheet('Vérifie avant d’enregistrer', () => {
+    const kept = T.filter((s) => s.keep), bad = (s) => !s.date || (L.RUN_KINDS[s.kind].mode === 'blocks' ? !s.blocks.length || s.blocks.some((b) => !b.dist) : !s.km && !s.dur);
+    const miss = kept.filter(bad).length;
+    return [
+      h('p', { class: 'hint' }, `${kept.length} sortie${kept.length > 1 ? 's' : ''} trouvée${kept.length > 1 ? 's' : ''}${mode === 'local' ? ' (lecture sans le Big)' : ' par le Big'}. Rien n’est enregistré avant ta validation.`),
+      remarks ? h('p', { class: 'warn' }, icon('info', 16), ' ', remarks) : null,
+      imgs.length ? h('div', { class: 'thumbs' }, imgs.map((u, k) => h('div', { class: 'thumb' }, h('img', { src: u, alt: `Photo ${k + 1}` })))) : null,
+      T.map((s, si) => h('div', { class: 'card tight imp-s' + (s.keep ? '' : ' off') },
+        h('div', { class: 'imp-head' },
+          h('input', { class: 'input' + (s.date ? '' : ' need'), type: 'date', value: s.date || '', max: todayISO(), 'aria-label': `Date de la sortie ${si + 1}`, onchange: (e) => { s.date = e.target.value && e.target.value <= todayISO() ? e.target.value : null; sh.refresh(); } }),
+          h('select', { class: 'input', 'aria-label': `Type de la sortie ${si + 1}`, onchange: (e) => { s.kind = e.target.value; if (L.RUN_KINDS[s.kind].mode === 'blocks' && !s.blocks.length) s.blocks = [{ dist: null, reps: 1, rest: null, times: [] }]; sh.refresh(); } },
+            Object.entries(L.RUN_KINDS).map(([k, v]) => h('option', { value: k, selected: k === s.kind }, v.short))),
+          h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': s.keep ? 'Ignorer cette sortie' : 'Reprendre cette sortie', onclick: () => { s.keep = !s.keep; sh.refresh(); } }, icon(s.keep ? 'trash' : 'repeat', 15))),
+        s.keep ? [
+          s.doubts.length ? h('div', { class: 'warn run-doubt' }, icon('info', 16), h('div', {}, s.doubts.map((d) => h('p', {}, d))), h('button', { class: 'chip-btn', type: 'button', onclick: () => { s.doubts = []; sh.refresh(); } }, 'Vu')) : null,
+          L.RUN_KINDS[s.kind].mode === 'distance' ? h('div', { class: 'row2' },
+            Field('Distance (km)', numInput(s.km ?? '', (e) => { const n = parseNum(e.target.value); s.km = n > 0 && n <= 500 ? n : null; }, { placeholder: '8,5' })),
+            Field('Durée', h('input', { class: 'input', inputMode: 'numeric', value: L.fmtDuration(s.dur), placeholder: '45:30', oninput: (e) => { s.dur = L.parseDuration(e.target.value); } })))
+            : [s.blocks.map((b, bi) => h('div', { class: 'run-imp' },
+              h('div', { class: 'run-imp-l' },
+                h('input', { class: 'num', inputMode: 'numeric', value: b.reps, 'aria-label': 'Répétitions', onchange: (e) => { b.reps = Math.max(1, Math.min(30, Math.round(parseNum(e.target.value) || 1))); sh.refresh(); } }), h('span', {}, '×'),
+                h('input', { class: 'num' + (b.dist ? '' : ' need'), inputMode: 'numeric', value: b.dist ?? '', placeholder: '?', 'aria-label': 'Distance en mètres', onchange: (e) => { const n = Math.round(parseNum(e.target.value)); b.dist = n >= 5 && n <= 2000 ? n : null; sh.refresh(); } }), h('span', {}, 'm'),
+                h('input', { class: 'num', inputMode: 'decimal', value: b.rest != null ? String(Math.round((b.rest / 60) * 10) / 10).replace('.', ',') : '', placeholder: 'récup', 'aria-label': 'Récupération en minutes', oninput: (e) => { const n = parseNum(e.target.value); b.rest = n == null ? null : Math.round(Math.min(30, Math.max(0, n)) * 60); } }), h('span', {}, 'min'),
+                h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Retirer le bloc', onclick: () => { s.blocks.splice(bi, 1); sh.refresh(); } }, icon('x', 13))),
+              h('input', { class: 'input', inputMode: 'text', value: txt(b.times), placeholder: 'Chronos, séparés par un espace (facultatif)', 'aria-label': 'Chronos en secondes', onchange: (e) => { b.times = (e.target.value.replace(/(\d),(\d)/g, '$1.$2').match(/\d+(?:\.\d+)?/g) || []).map(Number).filter((t) => t >= 0.5 && t <= 900).slice(0, 30); b.reps = Math.max(b.reps, b.times.length); sh.refresh(); } }))),
+              h('button', { class: 'chip-btn', type: 'button', onclick: () => { s.blocks.push({ dist: null, reps: 1, rest: null, times: [] }); sh.refresh(); } }, '+ bloc')],
+          h('textarea', { class: 'input run-note', rows: 2, maxLength: 1500, value: s.notes, placeholder: 'Notes', 'aria-label': 'Notes', oninput: (e) => { s.notes = e.target.value; } }),
+        ] : null)),
+      miss ? h('p', { class: 'warn' }, icon('info', 16), ` ${miss} sortie${miss > 1 ? 's' : ''} à compléter (date, distance ou durée).`) : null,
+      Btn(`Enregistrer ${kept.length} sortie${kept.length > 1 ? 's' : ''}`, () => {
+        if (!kept.length) return toast('Aucune sortie à enregistrer');
+        if (kept.some(bad)) return toast('Complète d’abord les cases en jaune');
+        const p = me(), before = gameSnapshot(p.id);
+        for (const s of kept) {
+          const bl = L.RUN_KINDS[s.kind].mode === 'blocks';
+          db.sprints.push({ id: uid(), pid: p.id, date: s.date, kind: s.kind, type: 'libre', title: s.title || '', status: 'done', warmup: '', notes: s.notes || '', rpe: null, readiness: null, km: bl ? null : s.km, dur: s.dur, elev: null, hr: null,
+            blocks: bl ? s.blocks.map((b) => ({ dist: b.dist, reps: b.reps, int: 100, start: 'debout', rest: b.rest, times: b.times.slice(0, b.reps) })) : [] });
+        }
+        save(); scheduleSync(2000); logProgress(p.id, before, gameSnapshot(p.id));
+        closeAllSheets(); ui.tab === 'sprint' ? render() : go('sprint');
+        toast(`${kept.length} sortie${kept.length > 1 ? 's' : ''} enregistrée${kept.length > 1 ? 's' : ''}`);
+      }, 'primary wide orange', 'check'),
+    ];
+  }, { full: true });
+}
 const EFFORT = [[3, 'Facile'], [5, 'Modéré'], [7, 'Dur'], [9, 'Très dur'], [10, 'À fond']];
 function openRunEditor(src) {
   const p = me();
   const existing = src.id ? db.sprints.find((x) => x.id === src.id) : null;
   const newBlock = (k) => ({ dist: k === 'sprint' ? 60 : 400, reps: k === 'sprint' ? 4 : 6, int: 100, start: 'debout', rest: null, times: [] });
-  const s = existing ? structuredClone(existing) : { id: uid(), pid: p.id, date: todayISO(), kind: src.kind, type: 'libre', title: '', status: 'done', warmup: '', notes: '',
+  const s = existing ? structuredClone(existing) : { id: uid(), pid: p.id, date: src.date || todayISO(), kind: src.kind, type: 'libre', title: '', status: 'done', warmup: '', notes: '',
     rpe: null, readiness: null, km: null, dur: null, elev: null, hr: null, blocks: L.RUN_KINDS[src.kind].mode === 'blocks' ? [newBlock(src.kind)] : [] };
   s.kind = L.kindOf(s);
-  const sh = openSheet(existing ? L.RUN_KINDS[s.kind].label : 'Nouvelle sortie', (sh) => {
+  let again = false;
+  const sh = openSheet(existing ? L.RUN_KINDS[s.kind].label : src.past ? 'Séance passée' : 'Nouvelle sortie', (sh) => {
     const mode = L.RUN_KINDS[s.kind].mode;
     const paceTxt = h('p', { class: 'pace-line' });
     const paintPace = () => {
@@ -2043,9 +2172,9 @@ function openRunEditor(src) {
         sh.refresh();
       }, 'wrap orange'),
       h('div', { class: 'row2' },
-        Field('Date', h('input', { class: 'input', type: 'date', value: s.date, onchange: (e) => { if (e.target.value) s.date = e.target.value; } })),
+        Field('Date', h('input', { class: 'input', type: 'date', value: s.date, max: todayISO(), onchange: (e) => { if (e.target.value) s.date = e.target.value; } })),
         Field('Titre (facultatif)', h('input', { class: 'input', value: s.title, maxLength: 60, placeholder: L.RUN_KINDS[s.kind].short, oninput: (e) => { s.title = e.target.value; } }))),
-      FormChip(s, () => openReadiness(s, () => sh.refresh())),
+      src.past ? null : FormChip(s, () => openReadiness(s, () => sh.refresh())),
       mode === 'distance' ? [
         h('div', { class: 'row2 wrap' },
           Field('Distance (km)', numInput(s.km, (e) => { const n = parseNum(e.target.value); s.km = n != null && n > 0 && n <= 500 ? n : null; paintPace(); }, { placeholder: '8,5' })),
@@ -2076,7 +2205,9 @@ function openRunEditor(src) {
       h('p', { class: 'label' }, 'Effort ressenti'),
       Chips(EFFORT, s.rpe, (v) => { s.rpe = s.rpe === v ? null : v; sh.refresh(); }, 'wrap orange'),
       Field('Notes', h('textarea', { class: 'input', rows: 3, maxLength: 1500, value: s.notes, placeholder: 'Parcours, météo, sensations…', oninput: (e) => { s.notes = e.target.value; } })),
+      src.past ? h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: again, onchange: (e) => { again = e.target.checked; } }), ' En ajouter une autre ensuite') : null,
       Btn('Enregistrer', () => {
+        if (s.date > todayISO()) return toast('Choisis une date passée ou aujourd’hui');
         if (L.RUN_KINDS[s.kind].mode === 'distance' && !s.km && !s.dur) return toast('Indique au moins la distance ou la durée');
         if (L.RUN_KINDS[s.kind].mode === 'blocks') { if (!s.blocks.length) return toast('Ajoute au moins un bloc'); s.blocks.forEach((b) => { b.times = (b.times || []).slice(0, b.reps); }); }
         const before = L.sprintPBs(db, p.id, s.id);
@@ -2087,6 +2218,7 @@ function openRunEditor(src) {
         const after = L.sprintPBs(db, p.id);
         const news = Object.keys(after).filter((k) => !before[k] || after[k].t < before[k].t);
         save(); scheduleSync(2000); closeAllSheets(); render();
+        if (again) { logProgress(p.id, gBefore, gameSnapshot(p.id)); toast(`${L.RUN_KINDS[s.kind].short} du ${fmtDate(s.date)} enregistré`); return openPastRunManual(addDays(s.date, -1), s.kind); }
         if (gBefore) {
           const gAfter = gameSnapshot(p.id);
           logProgress(p.id, gBefore, gAfter); fanfare();
@@ -2490,11 +2622,38 @@ async function copyPrompt() {
 }
 
 // =============================================================== Profil & réglages
+// Choix du personnage : corps, peau, coupe, avec aperçu
+function PersoPicker(per, set, body = true) {
+  const ex = L.getEx(db, 'p-curl');
+  return h('div', { class: 'perso' },
+    ExoImg(ex, { equip: 'haltere', grip: 'supination' }, true, per),
+    !body ? null : Seg([['M', 'Homme'], ['F', 'Femme']], per.sx, (sx) => set({ sx, skin: per.skin, cut: P3.CUTS[sx][0][0] })),
+    h('p', { class: 'label' }, 'Couleur de peau'),
+    h('div', { class: 'colors skins' }, P3.SKINS.map(([k, lab, c]) => h('button', { class: 'color' + (per.skin === k ? ' on' : ''), type: 'button', style: { '--c': c }, 'aria-label': `Peau ${lab.toLowerCase()}`, 'aria-pressed': String(per.skin === k), onclick: () => set({ ...per, skin: k }) }))),
+    h('p', { class: 'label' }, 'Coupe'),
+    Chips(P3.CUTS[per.sx], per.cut, (cut) => set({ ...per, cut }), 'wrap'));
+}
+function openPerso(first = false) {
+  const p = me();
+  let per = P3.persoOf(p);
+  const seen = () => { if (!db.settings.persoSeen) { db.settings.persoSeen = true; S.save(); } };
+  const sh = openSheet('Ton personnage', () => [
+    h('p', { class: 'muted' }, 'C’est lui qui te montre les exercices. Tu pourras changer dans les Réglages.'),
+    PersoPicker(per, (x) => { per = x; sh.refresh(); }),
+    h('div', { class: 'row2 mt' }, Btn(first ? 'Plus tard' : 'Annuler', () => closeSheet(sh), 'ghost'),
+      Btn('Choisir', () => { p.av = per; seen(); save(); closeSheet(sh); render(); keepImages(); toast('Personnage choisi'); }, 'primary', 'check')),
+  ], { onClose: seen });
+}
+// Garde hors ligne les images des personnages utilisés sur ce téléphone
+function keepImages() {
+  navigator.serviceWorker?.ready.then((r) => r.active?.postMessage({ images: [...new Set(db.profiles.flatMap((p) => P3.filesOf(P3.persoOf(p))))] })).catch(() => {});
+}
 function ProfileFields(f, withWeight) {
   return [
     Field('Prénom', h('input', { class: 'input', value: f.name, maxLength: 30, autocomplete: 'given-name', oninput: (e) => { f.name = e.target.value; } })),
     h('p', { class: 'label' }, 'Sexe (pour le métabolisme)'),
-    Seg([['M', 'Homme'], ['F', 'Femme']], f.sex, (v) => { f.sex = v; f._r?.(); }),
+    Seg([['M', 'Homme'], ['F', 'Femme']], f.sex, (v) => { f.sex = v; if (f.av) f.av = { ...P3.persoOf({ sex: v }), skin: f.av.skin }; f._r?.(); }),
+    withWeight ? [h('p', { class: 'label' }, 'Ton personnage'), PersoPicker(P3.persoOf(f), (x) => { f.av = x; f._r?.(); }, false)] : null,
     h('div', { class: 'row2' },
       Field('Date de naissance', h('input', { class: 'input', type: 'date', value: f.birth || '', onchange: (e) => { f.birth = e.target.value || null; } })),
       Field('Taille (cm)', numInput(f.height, (e) => { f.height = parseNum(e.target.value); }, { placeholder: '178' }))),
@@ -2518,11 +2677,12 @@ function validProfile(f) {
 }
 function newProfileDraft() { return { name: '', sex: 'M', birth: null, height: null, kg: null, activity: 1.55, color: L.COLORS[db.profiles.length % L.COLORS.length] }; }
 function createProfile(f) {
-  const p = { id: uid(), name: f.name.trim().slice(0, 30), sex: f.sex, birth: f.birth, height: f.height, activity: f.activity, color: f.color, remind: { on: true, days: [1, 3, 5], time: '08:00' } };
+  const p = { id: uid(), name: f.name.trim().slice(0, 30), sex: f.sex, birth: f.birth, height: f.height, activity: f.activity, color: f.color, av: P3.persoOf(f), remind: { on: true, days: [1, 3, 5], time: '08:00' } };
   db.profiles.push(p); db.active = p.id;
   if (f.kg != null) db.weights.push({ id: uid(), pid: p.id, date: todayISO(), kg: f.kg });
   if (f.pace) db.settings.pace = f.pace;
-  save();
+  db.settings.persoSeen = true;
+  save(); keepImages();
   scheduleSync(2000);
 }
 function openProfileForm(p) {
@@ -2603,6 +2763,7 @@ function openSettings() {
           h('span', { class: 'avatar sm', style: { '--c': p.color } }, p.name.charAt(0).toUpperCase()), h('span', {}, p.name), p.id === db.active ? h('span', { class: 'tag green' }, 'Actif') : null),
         h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Modifier', onclick: () => openProfileForm(p) }, icon('edit', 17)),
         db.profiles.length > 1 ? h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Supprimer le profil', onclick: () => deleteProfile(p, sh) }, icon('trash', 17)) : null)))),
+    Section('Ton personnage', null, h('div', { class: 'list' }, Row({ img: ExoImg(L.getEx(db, 'p-curl'), { equip: 'haltere' }), title: 'Changer de personnage', sub: 'Homme ou femme, couleur de peau, coupe', onclick: () => openPerso() }))),
     Section('Apparence', null, Seg([['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']], db.settings.theme || 'auto', (v) => { db.settings.theme = v; S.save(); applyTheme(); render(); sh.refresh(); })),
     Section('Progression', null,
       h('div', { class: 'card tight' },
@@ -2613,7 +2774,7 @@ function openSettings() {
         Seg([['prog', 'Surcharge (pré-remplies)'], ['free', 'Libre (vides)']], db.settings.prefill, (v) => { db.settings.prefill = v; save(); sh.refresh(); }))),
     Section('Notifications', null, NotifCard(sh)),
     Section('Séance', null,
-      h('div', { class: 'toggle-row card tight' }, h('div', {}, h('h3', {}, 'Demander le ressenti'), h('p', { class: 'muted small' }, 'Après chaque série validée')),
+      h('div', { class: 'toggle-row card tight' }, h('div', {}, h('h3', {}, 'Demander le ressenti'), h('p', { class: 'muted small' }, 'Après chaque série validée. Se change aussi exo par exo, avec le bouton « Ressenti »')),
         h('button', { class: 'switch' + (db.settings.askFeel ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(db.settings.askFeel), 'aria-label': 'Demander le ressenti',
           onclick: () => { db.settings.askFeel = !db.settings.askFeel; save(); sh.refresh(); } }, h('span', {}))),
       h('div', { class: 'toggle-row card tight' }, h('div', {}, h('h3', {}, 'Animations du Big'), h('p', { class: 'muted small' }, 'Il fête la fin de séance (coupées si « réduire les animations » est activé sur le téléphone)')),
@@ -3051,6 +3212,8 @@ function start() {
   if (db.profiles.length) handleSpecialHash();
   render();
   if (db.profiles.length && db.settings.achSeen == null) markAchSeen();
+  // Nouveauté v2.2 : le personnage est proposé une seule fois
+  if (db.profiles.length && db.settings.tutoDone && !db.settings.persoSeen && !db.activeWorkout) setTimeout(() => { if (!sheets.length) openPerso(true); }, 1200);
   // iPhone : rappels proposés à l'inscription dans Safari → on les repropose au 1er lancement depuis l'écran d'accueil
   if (db.profiles.length && db.settings.notifAsk && !db.settings.push && P.isStandalone()) setTimeout(openNotifOnboarding, 800);
   if (ask) confirmInvite(ask); else checkSync();
@@ -3076,7 +3239,7 @@ async function setupUpdates() {
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) safeReload(); });
     const check = () => reg.update().catch(() => {});
-    navigator.serviceWorker.ready.then((r) => setTimeout(() => r.active?.postMessage('images'), 4000)).catch(() => {});
+    setTimeout(keepImages, 4000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') check();
       else if (pendingReload) location.reload();

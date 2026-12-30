@@ -7,7 +7,7 @@ export const MUSCLES = ['Pectoraux', 'Dos', 'Épaules', 'Jambes', 'Bras', 'Abdos
 // lest / assiste : anciens matériels (avant v1.8), convertis en « pdc » avec une charge signée (+ lest, − aide)
 export const EQUIP = { barre: 'Barre', ez: 'Barre EZ', haltere: 'Haltères', machine: 'Machine', poulie: 'Poulie', smith: 'Smith', pdc: 'Poids du corps', lest: 'Lesté', assiste: 'Assisté', kb: 'Kettlebell', disque: 'Disque' };
 export const GRIPS = { pronation: 'Pronation', supination: 'Supination', neutre: 'Neutre' };
-export const STYLES = { horizontale: 'Horizontale', inclinee: 'Inclinée', declinee: 'Déclinée', wide: 'Wide' };
+export const STYLES = { horizontale: 'Horizontale', inclinee: 'Inclinée', declinee: 'Déclinée', wide: 'Wide', assis: 'Assis', couche: 'Couché' };
 export const WIDTHS = { serree: 'Serrée', normale: 'Normale', large: 'Large' };
 const INC = { barre: 2.5, ez: 2.5, smith: 2.5, haltere: 2, machine: 5, poulie: 2.5, pdc: 2.5, lest: 2.5, assiste: 5, kb: 4, disque: 5 };
 export const EQUIP_PICK = ['barre', 'ez', 'haltere', 'machine', 'poulie', 'smith', 'pdc', 'kb', 'disque'];
@@ -42,6 +42,7 @@ const ISO = new Set(['pecdeck', 'pullover', 'lumbar', 'shrug', 'lateral', 'reard
 const F = (id, name, muscle, zone, equips, repMin, repMax, o = {}) => ({
   id: 'p-' + id, name, muscle, zone, equips, equip: equips[0], repMin, repMax, iso: ISO.has(id),
   grips: o.grips || null, widths: !!o.widths, uniOk: o.uni !== false, incBy: o.inc || {}, std: o.std || {}, hidden: !!o.hidden, sec: o.sec || [], styles: o.styles || null,
+  stylesLabel: o.stylesLabel || 'Type de presse', uniFor: o.uniFor || null, solo: !!o.solo, wt: o.wt || 1,
 });
 const ALLG = ['pronation', 'supination', 'neutre'];
 export const PRESETS = [
@@ -85,20 +86,20 @@ export const PRESETS = [
   F('lunge', 'Fentes', 'Jambes', 'quadris', ['haltere', 'barre', 'smith', 'kb'], 8, 12, { sec: ['ischios'] }),
   F('legext', 'Leg extension', 'Jambes', 'quadris', ['machine'], 10, 15, { std: { machine: [0.9, 1.3, 1.8, 2.3] } }),
   F('rdl', 'Soulevé de terre roumain', 'Jambes', 'ischios', ['barre', 'haltere', 'smith', 'kb'], 6, 10, { sec: ['dos'], inc: { barre: 5 }, std: { barre: [1.0, 1.4, 1.8, 2.2], haltere: [0.8, 1.1, 1.45, 1.8] } }),
-  F('hipthrust', 'Hip thrust', 'Jambes', 'ischios', ['barre', 'machine', 'smith'], 8, 12, { uni: false, inc: { barre: 5 },
+  F('hipthrust', 'Hip thrust', 'Jambes', 'ischios', ['barre', 'machine', 'smith'], 8, 12, { uniFor: ['machine'], wt: 0.4, inc: { barre: 5 }, // surtout fessiers : pèse moins dans le rang
     std: { barre: [1.25, 1.75, 2.4, 3.0], machine: [1.25, 1.75, 2.4, 3.0], smith: [1.25, 1.75, 2.4, 3.0] } }),
-  F('legcurl', 'Leg curl', 'Jambes', 'ischios', ['machine'], 10, 15, { std: { machine: [0.7, 1.0, 1.4, 1.8] } }),
+  F('legcurl', 'Leg curl', 'Jambes', 'ischios', ['machine'], 10, 15, { styles: ['assis', 'couche'], stylesLabel: 'Position', std: { machine: [0.7, 1.0, 1.4, 1.8] } }),
   F('calf', 'Mollets', 'Jambes', 'mollets', ['machine', 'smith', 'haltere', 'pdc'], 10, 15),
   F('powerclean', 'Power clean', 'Jambes', 'quadris', ['barre'], 2, 5, { uni: false, sec: ['ischios', 'dos'] }),
   F('kbswing', 'Kettlebell swing', 'Jambes', 'ischios', ['kb', 'haltere'], 12, 20, { uni: false, inc: { kb: 4 } }),
   F('curl', 'Curl biceps', 'Bras', 'biceps', ['barre', 'ez', 'haltere', 'poulie', 'machine'], 8, 12, { grips: ['supination', 'neutre', 'pronation'], inc: { haltere: 1 },
     std: { barre: [0.35, 0.5, 0.65, 0.8], ez: [0.35, 0.5, 0.65, 0.8], haltere: [0.3, 0.44, 0.6, 0.76], poulie: [0.3, 0.45, 0.6, 0.75], machine: [0.3, 0.45, 0.6, 0.75] } }),
-  F('inclcurl', 'Curl incliné', 'Bras', 'biceps', ['haltere', 'poulie'], 8, 12, { grips: ['supination', 'neutre'], inc: { haltere: 1 } }),
+  F('inclcurl', 'Curl incliné', 'Bras', 'biceps', ['haltere', 'poulie'], 8, 12, { grips: ['supination', 'neutre'], inc: { haltere: 1 }, std: { haltere: [0.25, 0.38, 0.52, 0.66], poulie: [0.25, 0.4, 0.55, 0.7] } }),
   F('preacher', 'Curl pupitre', 'Bras', 'biceps', ['ez', 'haltere', 'machine', 'barre'], 8, 12, { grips: ['supination', 'neutre'], inc: { haltere: 1 },
     std: { ez: [0.3, 0.42, 0.55, 0.7], barre: [0.3, 0.42, 0.55, 0.7], haltere: [0.25, 0.36, 0.48, 0.62], machine: [0.3, 0.42, 0.55, 0.7] } }),
   F('pushdown', 'Extension triceps poulie', 'Bras', 'triceps', ['poulie'], 10, 15, { grips: ALLG, std: { poulie: [0.35, 0.5, 0.7, 0.9] } }),
   F('skull', 'Barre au front', 'Bras', 'triceps', ['ez', 'barre', 'haltere'], 8, 12, { uni: false, std: { ez: [0.3, 0.45, 0.6, 0.75], barre: [0.3, 0.45, 0.6, 0.75] } }),
-  F('overhead', 'Extension triceps nuque', 'Bras', 'triceps', ['haltere', 'poulie', 'ez'], 10, 15),
+  F('overhead', 'Extension triceps nuque', 'Bras', 'triceps', ['haltere', 'poulie', 'ez'], 10, 15, { solo: true, std: { haltere: [0.25, 0.38, 0.52, 0.66], ez: [0.25, 0.38, 0.52, 0.66], poulie: [0.3, 0.45, 0.62, 0.8] } }),
   F('cablecrunch', 'Crunch à la poulie', 'Abdos', 'abdos', ['poulie', 'machine'], 10, 15, { uni: false }),
   F('legraise', 'Relevés de jambes', 'Abdos', 'abdos', ['pdc'], 10, 20, { uni: false }),
   F('russian', 'Russian twist', 'Abdos', 'abdos', ['pdc', 'disque', 'haltere', 'kb'], 16, 30, { uni: false }),
@@ -136,6 +137,7 @@ export const musclesOf = (ex) => [...new Set([ex.muscle, ...(ex.sec || []).map((
 export const zoneOf = (ex) => ex.zone || MUSCLE_ZONE[ex.muscle] || null;
 
 // ---------- Variantes ----------
+export const uniOkFor = (ex, equip) => ex.uniOk && (!ex.uniFor || ex.uniFor.includes(equip));
 export function normVariant(ex, v = {}) {
   let e0 = v.equip;
   if ((e0 === 'lest' || e0 === 'assiste') && ex.equips.includes('pdc')) e0 = 'pdc';
@@ -144,7 +146,8 @@ export function normVariant(ex, v = {}) {
   if (ex.grips) out.grip = ex.grips.includes(v.grip) ? v.grip : ex.grips[0];
   if (ex.widths) out.width = WIDTHS[v.width] ? v.width : 'normale';
   if (ex.styles) out.style = ex.styles.includes(v.style) ? v.style : ex.styles[0];
-  if (ex.uniOk && v.uni) out.uni = true;
+  if (uniOkFor(ex, equip) && v.uni) out.uni = true;
+  if (ex.solo && equip === 'haltere' && !out.uni) out.solo = true; // un seul haltère, tenu à deux mains
   const m = typeof v.machine === 'string' ? v.machine.trim().slice(0, 40) : '';
   if (m && MACHINE_EQUIPS.includes(equip)) out.machine = m;
   return out;
@@ -173,7 +176,7 @@ export function totalLoad(v, kg, bw) {
   kg = kg || 0;
   if (v.equip === 'assiste') return Math.max(0, bw - Math.abs(kg)); // ancien format
   if (isBW(v)) return Math.max(0, bw + kg); // + lest, − aide (élastique, machine)
-  return v.equip === 'haltere' || v.uni ? kg * 2 : kg;
+  return (v.equip === 'haltere' && !v.solo) || v.uni ? kg * 2 : kg;
 }
 export const bodyWeight = (db, pid) => db.weights.filter((w) => w.pid === pid).sort((a, b) => a.date.localeCompare(b.date)).at(-1)?.kg || 75;
 // « meilleure » charge d'une série selon le matériel (moins d'aide = mieux)
@@ -329,7 +332,7 @@ export const rankOf = (score) => RANKS[Math.min(4, Math.floor(score))];
 const FREE = new Set(['barre', 'ez', 'haltere', 'pdc', 'kb', 'smith', 'disque']);
 export const CALIB_REF = { 'p-lateral': ['p-lateral', 'haltere'], 'p-ohp': ['p-ohp', 'haltere'], 'p-curl': ['p-curl', 'haltere'], 'p-preacher': ['p-preacher', 'haltere'],
   'p-chest-press': ['p-bench', 'haltere'], 'p-row': ['p-row', 'haltere'], 'p-seatedrow': ['p-row', 'haltere'], 'p-tbar': ['p-row', 'barre'], 'p-latpull': ['p-pullup', 'pdc'],
-  'p-dips': ['p-dips', 'pdc'], 'p-legpress': ['p-squat', 'barre'], 'p-hipthrust': ['p-hipthrust', 'barre'], 'p-pushdown': ['p-skull', 'ez'] };
+  'p-dips': ['p-dips', 'pdc'], 'p-legpress': ['p-squat', 'barre'], 'p-hipthrust': ['p-hipthrust', 'barre'], 'p-pushdown': ['p-skull', 'ez'], 'p-overhead': ['p-skull', 'ez'], 'p-inclcurl': ['p-inclcurl', 'haltere'] };
 export const CAP_EST = 2.99, CAP_ISO = 3.99;
 export const calibOf = (db, pid, exId, vk) => (db.calib || []).find((c) => c.pid === pid && c.exId === exId && c.vk === vk) || null;
 export const needsCalib = (v) => !FREE.has(v.equip);
@@ -344,6 +347,7 @@ export function calibRatio(db, exId, v, kgM, repsM, kgF, repsF, bw) {
 export function strengthProfile(db, pid, bw, sex, asOf = todayISO()) {
   const sexF = sex === 'F' ? 0.65 : 1;
   const best = {}; // muscle → exo → meilleure perf
+  const seen = {}; // muscle → séances qui comptent
   for (const w of db.workouts) {
     if (w.pid !== pid || w.date > asOf || daysBetween(w.date, asOf) > 120) continue;
     for (const it of w.items) {
@@ -361,8 +365,9 @@ export function strengthProfile(db, pid, bw, sex, asOf = todayISO()) {
         if (!s.done || !s.reps || s.reps > 15 || s.t === 'w') continue;
         let sc = scoreFromRatio((e1rm(totalLoad(v, s.kg, bw), s.reps) * k) / bw, t);
         sc = Math.min(sc, est ? CAP_EST : ex.iso ? CAP_ISO : 5);
+        (seen[ex.zone] = seen[ex.zone] || new Set()).add(w.id);
         const z = (best[ex.zone] = best[ex.zone] || {}), o = z[ex.id];
-        if (!o || sc > o.score) z[ex.id] = { score: sc, ex, v, t, k, est, date: w.date, wt: (ex.iso ? 0.5 : 1) * (est ? 0.5 : 1) };
+        if (!o || sc > o.score) z[ex.id] = { score: sc, ex, v, t, k, est, date: w.date, wt: (ex.iso ? 0.5 : 1) * (est ? 0.5 : 1) * (ex.wt || 1) };
       }
     }
   }
@@ -371,7 +376,7 @@ export function strengthProfile(db, pid, bw, sex, asOf = todayISO()) {
     if (!all.length) return { z, label, score: 0, rank: null };
     // Moyenne des 3 meilleurs exos (polyarticulaire et charge libre pèsent plus), jamais sous le meilleur exo de référence
     const top = all.slice(0, 3), wt = top.reduce((a, x) => a + x.wt, 0);
-    const main = all.filter((x) => !x.est && !x.ex.iso)[0] || null;
+    const main = all.filter((x) => !x.est && !x.ex.iso && (x.ex.wt || 1) >= 1)[0] || null;
     const score = Math.max(main?.score || 0, top.reduce((a, x) => a + x.score * x.wt, 0) / wt);
     const est = all.every((x) => x.est), b = main || all.find((x) => !x.est) || all[0];
     const rank = rankOf(score);
@@ -381,14 +386,20 @@ export function strengthProfile(db, pid, bw, sex, asOf = todayISO()) {
       const need = (b.t[ri] * bw) / b.k; // 1RM total nécessaire sur cet exo pour le rang suivant
       let kg = need;
       if (isBW(b.v)) kg = need - bw; // négatif = aide encore autorisée
-      else if (b.v.equip === 'haltere' || b.v.uni) kg = need / 2;
+      else if ((b.v.equip === 'haltere' && !b.v.solo) || b.v.uni) kg = need / 2;
       if (!(b.ex.iso && ri >= 3)) next = { rank: RANKS[ri + 1], ex: `${b.ex.name} (${variantLabel(b.ex, b.v, true) || EQUIP[b.v.equip]})`, kg1rm: kg, assist: isBW(b.v) && kg < 0 };
     }
-    return { z, label, score, rank, est, canCal: est && all.some((x) => CALIB_REF[x.ex.id]), n: all.length, ex: b.ex.name, date: b.date, next };
+    return { z, label, score, rank, est, prov: seen[z].size < 2, canCal: est && all.some((x) => CALIB_REF[x.ex.id]), n: all.length, ex: b.ex.name, date: b.date, next };
   });
   const rated = zones.filter((x) => x.rank);
-  const avg = rated.length ? zones.reduce((a, x) => a + x.score, 0) / zones.length : 0;
-  return { zones, overall: rated.length ? rankOf(avg) : null, avg, rated: rated.length };
+  const avg = rated.length ? rated.reduce((a, x) => a + x.score, 0) / rated.length : 0; // seulement les muscles évalués
+  return { zones, overall: rated.length ? rankOf(avg) : null, avg, rated: rated.length, prov: rated.length < zones.length || rated.some((x) => x.prov) };
+}
+// Exos qui donnent un rang à ce muscle, avec les matériels qui ont un barème (charge libre d'abord)
+export function rankingExos(db, z) {
+  return allExercises(db).filter((e) => e.zone === z && Object.keys(e.std || {}).length)
+    .map((ex) => ({ ex, equips: ex.equips.filter((q) => ex.std[q]) })).filter((x) => x.equips.length)
+    .sort((a, b) => (b.ex.wt || 1) * (b.ex.iso ? 0.5 : 1) - (a.ex.wt || 1) * (a.ex.iso ? 0.5 : 1));
 }
 // Machines du profil que l'on peut calibrer (les plus récentes d'abord)
 export function calibratable(db, pid) {

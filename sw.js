@@ -1,11 +1,11 @@
 // Service worker : fonctionnement hors-ligne. N'intercepte QUE les fichiers du site (jamais l'API).
-const CACHE = 'fonte-v2.1.1';
-const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/push.js', 'js/exercises.js', 'js/game.js', 'js/voice.js', 'js/mic.js', 'js/mic-worklet.js', 'js/nutri.js', 'js/imgs.js',
+const CACHE = 'fonte-v2.2.0';
+const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/push.js', 'js/exercises.js', 'js/game.js', 'js/voice.js', 'js/mic.js', 'js/mic-worklet.js', 'js/nutri.js', 'js/imgs.js', 'js/perso.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/big.webp'];
 
 // Planches d'images des exercices : cache à part, gardé d'une version à l'autre (changer le numéro si les images changent)
-const IMG_CACHE = 'fonte-img-2';
-const IMAGES = ['mini', ...Array.from({ length: 22 }, (_, i) => `hd${i + 1}`)].map((x) => `img/exos-${x}.webp`);
+const IMG_CACHE = 'fonte-img-3';
+const IMAGE_OK = /^img\/exos-[a-z0-9-]{1,30}\.webp$/;
 
 self.addEventListener('install', (e) => {
   // cache: 'reload' = on ignore le cache HTTP de GitHub Pages (10 min) pour bien prendre la nouvelle version
@@ -50,8 +50,9 @@ self.addEventListener('notificationclick', (e) => {
 
 // Images en arrière-plan, à la demande de l'appli : l'activation n'attend jamais ces quelques Mo
 self.addEventListener('message', (e) => {
-  if (e.data !== 'images') return;
+  const list = Array.isArray(e.data?.images) ? e.data.images.filter((u) => typeof u === 'string' && IMAGE_OK.test(u)).slice(0, 200) : [];
+  if (!list.length) return;
   e.waitUntil(caches.open(IMG_CACHE).then(async (c) => {
-    for (const u of IMAGES) { try { if (!(await c.match(u))) await c.add(u); } catch { /* prochaine fois */ } }
+    for (const u of list) { try { if (!(await c.match(u))) await c.add(u); } catch { /* prochaine fois */ } }
   }));
 });
