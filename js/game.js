@@ -94,9 +94,15 @@ export function level(xp) {
   const title = [...TITLES].reverse().find((t) => n >= t[0])[1];
   return { n, title, xp, from, to, pct: (xp - from) / (to - from) };
 }
+// XP d'un succès, selon la difficulté. Les succès liés à un rang restent acquis même si le rang redescend (p.won).
+export const ACH_XP = { first: 25, s10: 100, s25: 250, s50: 500, s100: 1000, pr: 25, t1: 25, t10: 75, t50: 200, t100: 400, km10: 50, km100: 300, km500: 1000, ss: 25,
+  streak4: 100, streak8: 250, tired: 50, rankB: 75, rankA: 250, rankS: 750, weigh10: 50, meas5: 75, early: 25, night: 25, legday: 150, legs10: 150, hat: 75, pain: 75,
+  hybrid: 50, comeback: 25, monster: 75, marathon: 50, complete: 150, weekend: 50, poly: 300, notes: 50, semi: 400, sub25: 200, rocket: 300, runner: 200 };
+export const KEEP_ACH = ['rankB', 'rankA', 'rankS', 'poly', 'rocket', 'runner'];
 export function playerStats(db, pid) {
-  const led = xpLedger(db, pid);
-  return { ledger: led, total: led.reduce((a, e) => a + e.xp, 0) };
+  const led = xpLedger(db, pid), ach = achievements(db, pid);
+  const achXp = ach.reduce((a, x) => a + (x.ok ? x.xp : 0), 0);
+  return { ledger: led, ach, achXp, total: led.reduce((a, e) => a + e.xp, 0) + achXp };
 }
 
 // ---------- Succès ----------
@@ -166,5 +172,6 @@ export function achievements(db, pid) {
     ['rocket', 'Fusée', 'Rang A en vitesse (polygone Foulée)', ['A', 'S'].includes(runProf.zones.find((z) => z.z === 'vitesse')?.rank), 'bolt'],
     ['runner', 'Coureur complet', 'Les 6 axes Foulée évalués', runProf.rated >= 6, 'shoe'],
   ];
-  return L.map(([id, name, desc, ok, ic]) => ({ id, name, desc, ok: !!ok, ic }));
+  const won = db.profiles.find((p) => p.id === pid)?.won || [];
+  return L.map(([id, name, desc, ok, ic]) => ({ id, name, desc, ok: !!ok || won.includes(id), ic, xp: ACH_XP[id] || 25 }));
 }

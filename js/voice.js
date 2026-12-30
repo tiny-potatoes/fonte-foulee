@@ -348,6 +348,12 @@ const pickSet = (s) => Object.fromEntries(Object.entries(s).filter(([k, v]) => v
 
 // ---------- Import d'un carnet (texte) sans le Big ----------
 // Une ligne = un exo : « DC barre 3x8 60kg », « Tractions lest 10 : 8, 7, 6 », « 12/03 Push » = nouvelle séance.
+// Variante écrite dans le nom ; « marteau » veut dire prise neutre
+export function nameVariant(name, m, ex) {
+  const v = parseVariant(clean(name).replace(m.match, ' '), ex).v;
+  if (!v.grip && ex.grips?.includes('neutre') && /\b(marteau|hammer|brachial)\b/.test(clean(name))) v.grip = 'neutre';
+  return v;
+}
 export function parseLog(db, text, year = new Date().getFullYear()) {
   const sessions = [];
   let cur = null;
@@ -366,14 +372,17 @@ export function parseLog(db, text, year = new Date().getFullYear()) {
     if (!ex) { if (cur) cur.src.push(L0); continue; }
     if (!cur) newSession(null, '');
     const exo = X.getEx(db, ex.exId);
-    const rest = clean(L0).replace(ex.match, ' ');
-    const st = parseSet(rest);
+    // « 22,5kg » : virgule décimale, à ne pas confondre avec « 8, 7, 6 »
+    const rest = clean(L0.replace(/(\d),(\d{1,2})(?=\s*kgs?\b)/gi, '$1.$2')).replace(ex.match, ' ');
     const sets = [];
-    const list = rest.match(/(?:^|[:\s])(\d+(?:\s*[,/]\s*\d+){1,9})(?:\s|$)/); // « 8, 7, 6 » ou « 8/8/7 »
+    for (const part of rest.split(/\b(?:puis|ensuite)\b/)) {
+    const st = parseSet(part);
+    const list = part.match(/(?:^|[:\s])(\d+(?:\s*[,/]\s*\d+){1,9})(?:\s|$)/); // « 8, 7, 6 » ou « 8/8/7 »
     if (st.count && st.reps) for (let i = 0; i < Math.min(st.count, 10); i++) sets.push({ kg: st.kg ?? null, reps: st.reps });
     else if (list) for (const r of list[1].split(/[,/]/).map((x) => Number(x.trim())).filter((x) => x > 0 && x <= 100).slice(0, 10)) sets.push({ kg: st.kg ?? null, reps: r });
     else if (st.reps) sets.push({ kg: st.kg ?? null, reps: st.reps });
-    cur.items.push({ exId: ex.exId, name: L0.slice(0, 80), variant: parseVariant(rest, exo).v, sets, guess: ex.score < 1 || !sets.length });
+    }
+    cur.items.push({ exId: ex.exId, name: L0.slice(0, 80), variant: nameVariant(L0, ex, exo), sets, guess: ex.score < 1 || !sets.length });
     cur.src.push(L0);
   }
   return sessions.filter((s) => s.items.length);

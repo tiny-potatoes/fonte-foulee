@@ -1,4 +1,5 @@
 import * as P3 from './perso.js';
+import * as K from './carnet.js';
 import { IMGS } from './imgs.js';
 import { isoToDate, h, icon, todayISO, fmt, fmtSigned, fmtDate, fmtDateLong, relDay, daysBetween, addDays, parseNum, fmtDur, fmtRest,
   uid, norm, toast, download, sleep } from './util.js';
@@ -15,7 +16,7 @@ import * as N from './nutri.js';
 import * as P from './push.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 const root = document.getElementById('app');
 let db = null;
 const ui = { tab: 'home', muscuSub: 'hist', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
@@ -81,7 +82,7 @@ const mine = (list) => list.filter((x) => x.pid === me().id);
 const byDate = (a, b) => a.date.localeCompare(b.date);
 const byDateDesc = (a, b) => b.date.localeCompare(a.date) || (b.start || 0) - (a.start || 0);
 let syncTimer = 0, syncBusy = false, syncErr = '', syncChecked = false, lastCheck = 0;
-const save = () => { if (db) db.meta.updatedAt = Date.now(); S.save(); scheduleSync(); };
+const save = () => { if (db) db.meta.updatedAt = Date.now(); S.save(); scheduleSync(); folderSoon(); };
 
 // =============================================================== Composants
 const PageHead = (title, sub, action) => h('div', { class: 'page-head' },
@@ -341,12 +342,15 @@ function Home(p) {
   const active = db.activeWorkout && db.activeWorkout.pid === p.id;
   const Tile = (ic, title, sub, tone, onclick) => h('button', { class: 'qa ' + tone, type: 'button', onclick, 'aria-label': `${title} : ${sub}` },
     h('span', { class: 'qa-ic' }, icon(ic, 22)), h('span', { class: 'qa-lab' }, title));
+  const cw = carnetDue(p);
   return [
     h('section', { class: 'hello' }, h('p', { class: 'eyebrow' }, fmtDateLong(today)), h('h1', {}, `Salut ${p.name}`)),
     active ? h('button', { class: 'banner fonte', onclick: () => go('muscu') }, icon('flame'),
       h('span', {}, h('strong', {}, 'Séance en cours'), h('small', {}, db.activeWorkout.name)), h('span', { class: 'banner-cta' }, 'Reprendre')) : null,
     reminderDue(p) ? h('button', { class: 'banner corps', onclick: openWeigh }, icon('bell'),
       h('span', {}, h('strong', {}, 'Jour de pesée'), h('small', {}, 'Poids + tour de taille, le matin à jeun.')), h('span', { class: 'banner-cta' }, 'Go')) : null,
+    folderWait ? h('button', { class: 'banner carnet', onclick: () => folderSync(true) }, icon('file'), h('span', {}, h('strong', {}, 'Dossier de l’ordinateur'), h('small', {}, 'Ton navigateur demande ton accord pour écrire dedans.')), h('span', { class: 'banner-cta' }, 'Autoriser')) : null,
+    cw ? h('button', { class: 'banner carnet', onclick: () => openCarnet('week') }, icon('file'), h('span', {}, h('strong', {}, 'Ton carnet de la semaine'), h('small', {}, 'Enregistre-le dans Fichiers, iCloud ou ton ordinateur.')), h('span', { class: 'banner-cta' }, 'Voir')) : null,
     h('div', { class: 'quick' },
       Tile('dumbbell', 'Fonte', active ? 'Reprendre la séance' : 'Nouvelle séance', 'fonte', startWorkoutFlow),
       Tile('shoe', 'Foulée', 'Noter une sortie', 'foulee', openRunPicker),
@@ -428,9 +432,10 @@ function openAchievements() {
   const bw = mine(db.weights).sort(byDate).at(-1)?.kg;
   openSheet('Succès & stats', () => [
     LevelBar(G.level(st.total)),
+    h('p', { class: 'hint' }, `${ach.filter((a) => a.ok).length} succès sur ${ach.length}, soit ${st.achXp} XP. Plus un succès est difficile, plus il rapporte.`),
     StatsCard(me(), bw),
     h('div', { class: 'ach-grid' }, ach.map((a) => h('div', { class: 'ach' + (a.ok ? ' on' : '') },
-      h('span', { class: 'ach-ic' + (a.ok ? ' on' : '') }, icon(a.ok ? a.ic : 'lock', 20)), h('strong', {}, a.name), h('small', {}, a.desc)))),
+      h('span', { class: 'ach-ic' + (a.ok ? ' on' : '') }, icon(a.ok ? a.ic : 'lock', 20)), h('strong', {}, a.name), h('small', {}, a.desc), h('span', { class: 'ach-xp' }, `+${a.xp} XP`)))),
     st.ledger.length ? Section('Derniers points', null, h('div', { class: 'list compact' }, [...st.ledger].reverse().slice(0, 12).map((e) =>
       h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(e.date)), h('span', { class: 'small' }, e.parts.map((x) => x[0]).join(' · ')), h('strong', {}, `+${e.xp}`))))) : null,
     h('p', { class: 'hint' }, 'Points : séance terminée, séries, records, perfs maintenues, supersets, régularité, et un bonus « mérite » les jours de fatigue. Les sorties Foulée rapportent aussi (km, records).'),
@@ -601,17 +606,61 @@ function openCalib(p, m, bw) {
   ]);
   show();
 }
+// ---------- Courbes de progression ----------
+const PROG_M = { force: ['Force', (x) => x.e1rm, 'kg'], top: ['Charge', (x) => x.top, 'kg'], vol: ['Volume', (x) => x.vol, 'kg'], reps: ['Reps', (x) => x.reps, 'reps'] };
+const progDelta = (P) => { const a = P[0].v, b = P.at(-1).v; return a > 0 ? Math.round(((b - a) / a) * 100) : null; };
+const DeltaTag = (d) => (d == null ? null : h('span', { class: 'delta ' + (d > 1 ? 'up' : d < -1 ? 'down' : 'flat') }, `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)} %`));
+function ProgCard(H, ex, v, st, re) {
+  if (!H.length) return null;
+  const bw = L.isBW(v), keys = bw ? ['force', 'top', 'reps'] : ['force', 'top', 'vol'];
+  if (!keys.includes(st.m)) st.m = 'force';
+  const from = st.per === 'all' ? '' : addDays(todayISO(), st.per === '3m' ? -91 : -365);
+  const S1 = H.filter((x) => x.date >= from).reverse(), [, get, unit] = PROG_M[st.m];
+  const P = S1.map((x) => ({ date: x.date, v: get(x), x }));
+  const pick = P[st.pick] || null, best = P.length ? P.reduce((a, x) => (x.v > a.v ? x : a)) : null;
+  const lab = { force: bw ? '1RM estimé, poids de corps inclus' : '1RM estimé : charge max sur une rep', top: bw ? 'Lest (+) ou aide (−) la plus favorable' : 'Charge la plus lourde de la séance', vol: 'Charge × reps, toutes séries', reps: 'Total des reps' }[st.m];
+  return h('div', { class: 'card tight prog' },
+    h('p', { class: 'label' }, 'Ta progression'),
+    Seg(keys.map((k) => [k, PROG_M[k][0]]), st.m, (k) => { st.m = k; re(); }),
+    H.length > 3 ? Chips([['3m', '3 mois'], ['1y', '1 an'], ['all', 'Tout']], st.per, (k) => { st.per = k; st.pick = null; re(); }) : null,
+    P.length >= 2 ? [
+      lineChart({ series: [{ points: P, color: cssVar('--lime'), area: true, dots: true }], yFmt: (x) => fmt(x, st.m === 'force' || st.m === 'top' ? 1 : 0), pick: st.pick, onPick: (i) => { st.pick = st.pick === i ? null : i; re(); } }),
+      pick ? h('p', { class: 'prog-pick' }, h('strong', {}, `${fmtDate(pick.date)} : ${fmt(pick.v, 1)} ${unit}`), ` · ${pick.x.sets.map((s) => `${s.band || kgShort(v, s.kg)}×${s.reps}`).join(' · ')}${L.isTired(pick.x.form) ? ' · fatigué' : ''}`)
+        : h('p', { class: 'prog-pick' }, `${fmt(P[0].v, 1)} → ${fmt(P.at(-1).v, 1)} ${unit} en ${P.length} séances `, DeltaTag(progDelta(P)), ` · meilleur : ${fmt(best.v, 1)} (${fmtDate(best.date)})`),
+      h('p', { class: 'hint' }, `${lab}. Touche un point pour voir la séance.`),
+    ] : h('p', { class: 'hint' }, st.per === 'all' ? 'La courbe apparaît à la deuxième séance de cette variante.' : 'Pas assez de séances sur cette période.'));
+}
+const spark = (P) => {
+  const a = Math.min(...P.map((x) => x.v)), b = Math.max(...P.map((x) => x.v)), t0 = Date.parse(P[0].date), t1 = Date.parse(P.at(-1).date) || 1;
+  const xy = P.map((x, i) => [2 + 60 * (t1 > t0 ? (Date.parse(x.date) - t0) / (t1 - t0) : i / (P.length - 1)), 24 - 20 * (b > a ? (x.v - a) / (b - a) : 0.5)]);
+  return h('svg:svg', { viewBox: '0 0 66 28', class: 'spark', 'aria-hidden': 'true' }, [h('svg:path', { d: xy.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(''), fill: 'none', stroke: cssVar('--lime'), 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }), h('svg:circle', { cx: xy.at(-1)[0], cy: xy.at(-1)[1], r: 2.8, fill: cssVar('--lime') })]);
+};
+function ProgList(p) {
+  const keys = new Map();
+  for (const w of mine(db.workouts)) for (const it of w.items) keys.set(it.exId + '#' + vkOf(it), it);
+  const rows = [...keys.values()].map((it) => { const H = L.exHistory(db, p.id, it.exId, vkOf(it)); return H.length >= 2 ? { it, H, P: [...H].reverse().map((x) => ({ date: x.date, v: x.e1rm })) } : null; }).filter(Boolean)
+    .sort((a, b) => b.H[0].date.localeCompare(a.H[0].date) || b.H.length - a.H.length);
+  if (!rows.length) return null;
+  const list = ui.progAll ? rows : rows.slice(0, 8);
+  return Section('Ta progression par exo', null, h('div', { class: 'list' }, list.map(({ it, H, P }) => {
+    const ex = L.getEx(db, it.exId);
+    return h('button', { class: 'row with-img prog-row', type: 'button', onclick: () => openExerciseDetail(it.exId, vkOf(it)) }, ExoImg(ex, vOf(it)),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, ex.name), h('span', { class: 'row-sub' }, [L.variantLabel(ex, vOf(it), true) || L.EQUIP[vOf(it).equip], `${H.length} séances`].join(' · '))), spark(P), DeltaTag(progDelta(P)));
+  })), rows.length > 8 && !ui.progAll ? Btn(`Voir les ${rows.length} exos`, () => { ui.progAll = true; render(); }, 'ghost wide small') : null,
+    h('p', { class: 'hint' }, 'Force estimée (1RM), de ta première à ta dernière séance de chaque variante.'));
+}
 function LevelPanel(p) {
   const bw = mine(db.weights).sort(byDate).at(-1)?.kg;
-  if (!bw) return Empty('scale', 'Pèse-toi d’abord : les niveaux se calculent par rapport à ton poids de corps.', Btn('Me peser', openWeigh, 'ghost small', 'scale'));
+  if (!bw) return [Empty('scale', 'Pèse-toi d’abord : les niveaux se calculent par rapport à ton poids de corps.', Btn('Me peser', openWeigh, 'ghost small', 'scale')), ProgList(p)];
   const prof = L.strengthProfile(db, p.id, bw, p.sex);
-  if (!prof.rated) return Empty('medal', 'Fais une première séance avec des exos de la bibliothèque pour révéler ton polygone.');
+  if (!prof.rated) return [Empty('medal', 'Fais une première séance avec des exos de la bibliothèque pour révéler ton polygone.'), ProgList(p)];
   return [
     h('div', { class: 'card level-card' },
       h('div', { class: 'level-top' },
         h('div', {}, h('p', { class: 'label' }, 'Niveau global'), h('p', { class: 'muted small' }, `${prof.rated}/${prof.zones.length} muscles évalués${prof.prov ? ' · provisoire' : ''}`)),
         h('span', { class: 'rk-big rk-' + prof.overall }, prof.overall)),
       Radar(prof, openRankHelp)),
+    ProgList(p),
     h('div', { class: 'list' }, prof.zones.map((z) => h('div', { class: 'lvl-row' },
       h('span', { class: 'rk rk-' + (z.rank || 'none') }, z.rank || '–'),
       h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, z.label, z.est ? [' ', h('span', { class: 'tag' }, 'estimé')] : null, z.prov ? [' ', h('span', { class: 'tag' }, 'provisoire')] : null),
@@ -1277,6 +1326,7 @@ function openImport(mode, kind = 'fonte') {
   const run = kind === 'run';
   const st = { text: '', imgs: [], busy: false };
   const go2 = async (sh) => {
+    if (mode === 'text' && K.isCarnet(st.text)) return importCarnet(st.text);
     if (st.busy) return;
     if (mode === 'text' && !st.text.trim()) return toast('Colle du texte ou choisis un fichier');
     if (mode === 'photo' && !st.imgs.length) return toast('Ajoute une photo');
@@ -1320,7 +1370,7 @@ function openImport(mode, kind = 'fonte') {
             return { kg: Number.isFinite(kg) && kg >= -150 && kg <= 600 ? L.roundKg(kg) : null, reps: Number.isInteger(reps) && reps > 0 && reps <= 100 ? reps : null,
               rpe: Number.isInteger(rir) && rir >= 0 && rir <= 10 ? V.rirToRpe(rir) : null, doubt: x?.doute === true || !Number.isFinite(kg) || !Number.isInteger(reps) };
           });
-          return { exId: m?.exId || null, name: nm, variant: ex ? V.parseVariant(nm.replace(m.match, ' '), ex).v : {}, sets, guess: !m || m.score < 1, note: typeof it?.note === 'string' ? it.note.slice(0, 300) : '' };
+          return { exId: m?.exId || null, name: nm, variant: ex ? V.nameVariant(nm, m, ex) : {}, sets, guess: !m || m.score < 1, note: typeof it?.note === 'string' ? it.note.slice(0, 300) : '' };
         }).filter((it) => it.name || it.sets.length),
       })).filter((s) => s.items.length);
       if (!sessions.length) throw new Error('Aucune séance trouvée' + (j.remarques ? ` : ${String(j.remarques).slice(0, 160)}` : ''));
@@ -1353,60 +1403,83 @@ function openImport(mode, kind = 'fonte') {
 }
 // Écran de vérification : rien n'est enregistré avant validation
 function openImportReview(sessions, mode, imgs = [], remarks = '') {
-  const all = L.allExercises(db);
-  const S2 = sessions.map((s) => ({ ...s, keep: true, items: s.items.map((it) => ({ ...it, sets: it.sets.map((x) => ({ ...x })) })) }));
-  openSheet('Vérifie avant d’enregistrer', (sh) => {
-    const kept = S2.filter((s) => s.keep);
-    const missing = kept.filter((s) => !s.date).length;
-    const unmatched = kept.reduce((a, s) => a + s.items.filter((it) => !it.exId).length, 0);
-    const doubts = kept.reduce((a, s) => a + s.items.reduce((b, it) => b + it.sets.filter((x) => x.doubt).length, 0), 0);
+  const pid = me().id;
+  const T = sessions.map((x) => ({ date: x.date, name: x.name || '', keep: true, open: false, items: x.items.filter((it) => it.exId).map((it) => ({ exId: it.exId, variant: L.normVariant(L.getEx(db, it.exId), it.variant || {}), src: it.name, guess: !!it.guess, note: it.note || undefined,
+    sets: it.sets.map((q) => ({ kg: q.kg, reps: q.reps, rpe: q.rpe || null, done: true, ...(q.doubt || q.reps == null ? { doubt: true } : {}) })) })), miss: x.items.filter((it) => !it.exId) }));
+  // Déjà enregistrée ? Même jour et au moins la moitié des exos en commun
+  const twin = (x) => { const same = db.workouts.filter((w) => w.pid === pid && w.date === x.date), ids = new Set(x.items.map((it) => it.exId)); return { same, dup: same.find((w) => ids.size && w.items.filter((it) => ids.has(it.exId)).length > ids.size / 2) }; };
+  for (const x of T) if (twin(x).dup) x.keep = false;
+  const todo = (x) => (x.date && x.date <= todayISO() ? 0 : 1) + x.miss.length + x.items.reduce((a, it) => a + (it.guess ? 1 : 0) + it.sets.filter((q) => !(q.reps > 0)).length, 0);
+  T.forEach((x) => { x.open = x.keep && todo(x) > 0; });
+  if (T.length === 1) T[0].open = true;
+  const all = () => T.filter((x) => x.keep).flatMap((x) => x.items);
+  // Cette variante a-t-elle déjà une progression ?
+  const Tag = (it, re) => {
+    const vk = vkOf(it), H = L.exHistory(db, pid, it.exId), h0 = H.find((x) => x.vk === vk), ex = L.getEx(db, it.exId), out = [];
+    if (it.src) out.push(h('p', { class: 'imp-src' }, `« ${it.src} »`));
+    if (it.guess) out.push(h('button', { class: 'chip-btn need', type: 'button', onclick: () => { it.guess = false; re(); } }, 'Pas sûr de l’exo : c’est le bon'));
+    if (h0) out.push(h('p', { class: 'imp-tag ok' }, icon('check', 13), `Déjà suivi · ${fmtDate(h0.date)} : ${h0.sets[0].band || L.kgLabel(h0.v, h0.top)} × ${h0.sets[0].reps}`));
+    else {
+      const n = all().filter((x) => x.exId === it.exId && vkOf(x) === vk).length;
+      out.push(h('p', { class: 'imp-tag new' }, icon('plus', 13), n > 1 ? `Nouvelle progression · ${n} fois dans cet import` : 'Nouvelle progression'));
+      const cnt = {}; for (const x of H) cnt[x.vk] = (cnt[x.vk] || 0) + 1;
+      const usual = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0], uv = usual && H.find((x) => x.vk === usual).v;
+      if (uv) out.push(h('button', { class: 'chip-btn', type: 'button', onclick: () => { const old = { exId: it.exId, vk }; it.variant = { ...uv }; it.from = old; re(); } }, `Comme d’habitude : ${L.variantLabel(ex, uv, true) || L.EQUIP[uv.equip]}`));
+    }
+    const o = it.from, more = o ? all().filter((x) => x !== it && x.exId === o.exId && vkOf(x) === o.vk) : [];
+    if (more.length) out.push(h('button', { class: 'chip-btn go', type: 'button', onclick: () => { for (const x of more) { x.exId = it.exId; x.variant = { ...it.variant }; x.guess = false; } delete it.from; re(); toast(`${more.length} autre${more.length > 1 ? 's' : ''} corrigé${more.length > 1 ? 's' : ''}`); } }, `Changer aussi les ${more.length} autres`.replace('les 1 autres', 'l’autre')));
+    return out;
+  };
+  const sh = openSheet('Vérifie avant d’enregistrer', (sh) => {
+    const re = () => sh.refresh(), kept = T.filter((x) => x.keep), left = kept.reduce((a, x) => a + todo(x), 0);
     return [
-      h('p', { class: 'hint' }, `${kept.length} séance${kept.length > 1 ? 's' : ''} trouvée${kept.length > 1 ? 's' : ''}${mode === 'local' ? ' (lecture sans le Big)' : ' par le Big'}. Vérifie chaque valeur : en jaune, ce qui est douteux ou à compléter.`),
+      h('p', { class: 'hint' }, `${T.length} séance${T.length > 1 ? 's' : ''} trouvée${T.length > 1 ? 's' : ''}${mode === 'local' ? ' (lecture sans le Big)' : ' par le Big'}. Touche une séance pour l’ouvrir. Rien n’est enregistré avant ta validation.`),
       remarks ? h('p', { class: 'warn' }, icon('info', 16), ' ', remarks) : null,
       imgs.length ? h('div', { class: 'thumbs' }, imgs.map((u, k) => h('div', { class: 'thumb' }, h('img', { src: u, alt: `Photo ${k + 1}` })))) : null,
-      S2.map((s, si) => h('div', { class: 'card tight imp-s' + (s.keep ? '' : ' off') },
-        h('div', { class: 'imp-head' },
-          h('input', { class: 'input' + (s.date ? '' : ' need'), type: 'date', value: s.date || '', max: todayISO(), 'aria-label': 'Date de la séance', onchange: (e) => { s.date = e.target.value || null; sh.refresh(); } }),
-          h('input', { class: 'input', value: s.name, maxLength: 60, placeholder: 'Nom (facultatif)', 'aria-label': 'Nom de la séance', oninput: (e) => { s.name = e.target.value; } }),
-          h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': s.keep ? 'Ignorer cette séance' : 'Reprendre cette séance', onclick: () => { s.keep = !s.keep; sh.refresh(); } }, icon(s.keep ? 'trash' : 'repeat', 15))),
-        s.keep ? s.items.map((it, ii) => h('div', { class: 'imp-item' },
-          h('p', { class: 'imp-src' }, `« ${it.name} »`),
-          h('select', { class: 'input' + (it.exId ? (it.guess ? ' doubt' : '') : ' need'), 'aria-label': 'Exercice correspondant', onchange: (e) => {
-            if (e.target.value === '__new') { openCustomExercise(it.name.replace(/\d.*$/, '').trim(), (exId, v) => { it.exId = exId; it.variant = v; it.guess = false; sh.refresh(); }); return; }
-            it.exId = e.target.value || null; it.guess = false; it.variant = {}; sh.refresh(); } },
-            h('option', { value: '', selected: !it.exId }, '— Choisir l’exercice —'),
-            all.map((e) => h('option', { value: e.id, selected: e.id === it.exId }, e.name)),
-            h('option', { value: '__new' }, '+ Créer un exercice…')),
-          h('div', { class: 'imp-sets' }, it.sets.map((x, k) => h('div', { class: 'imp-set' + (x.doubt ? ' doubt' : '') },
-            numInput(x.kg ?? '', (e) => { x.kg = parseNum(e.target.value); x.doubt = false; }, { class: 'num', placeholder: 'kg', 'aria-label': `Charge série ${k + 1}` }),
-            h('span', {}, '×'),
-            h('input', { class: 'num', inputMode: 'numeric', value: x.reps ?? '', placeholder: 'reps', 'aria-label': `Reps série ${k + 1}`, oninput: (e) => { const n = parseNum(e.target.value); x.reps = n == null ? null : Math.round(n); x.doubt = false; } }),
-            h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Retirer la série', onclick: () => { it.sets.splice(k, 1); sh.refresh(); } }, icon('x', 13)))),
-            h('button', { class: 'chip-btn', type: 'button', onclick: () => { const pr = it.sets.at(-1); it.sets.push({ kg: pr?.kg ?? null, reps: pr?.reps ?? null, doubt: true }); sh.refresh(); } }, '+ série'),
-            h('button', { class: 'chip-btn', type: 'button', onclick: () => { s.items.splice(ii, 1); sh.refresh(); } }, 'Retirer l’exo')),
-        )) : null)),
-      missing || unmatched ? h('p', { class: 'warn' }, icon('info', 16), ` À compléter : ${[missing ? `${missing} date${missing > 1 ? 's' : ''}` : null, unmatched ? `${unmatched} exercice${unmatched > 1 ? 's' : ''} à choisir` : null].filter(Boolean).join(', ')}.`) : null,
-      doubts ? h('p', { class: 'hint' }, `${doubts} valeur${doubts > 1 ? 's' : ''} en jaune : vérifie-les (elles deviennent normales dès que tu les touches).`) : null,
-      Btn(`Enregistrer ${kept.length} séance${kept.length > 1 ? 's' : ''}`, () => {
+      T.map((x) => {
+        const n = todo(x), { same, dup } = twin(x), nb = x.items.reduce((a, it) => a + it.sets.length, 0);
+        return h('div', { class: 'imp-w' + (x.keep ? '' : ' off') + (x.open ? ' open' : '') },
+          h('div', { class: 'imp-bar' },
+            h('button', { class: 'imp-open', type: 'button', 'aria-expanded': String(x.open), onclick: () => { x.open = !x.open; re(); } },
+              h('span', { class: 'imp-chev' }, icon('right', 16)),
+              h('span', { class: 'row-main' }, h('strong', {}, `${x.date ? fmtDate(x.date) : 'Date ?'} · ${x.name || 'Séance'}`),
+                h('small', {}, `${x.items.length} exo${x.items.length > 1 ? 's' : ''} · ${nb} série${nb > 1 ? 's' : ''} · ${x.items.map((it) => L.getEx(db, it.exId).name).slice(0, 3).join(', ')}`))),
+            !x.keep ? h('span', { class: 'tag' }, dup ? 'déjà là' : 'ignorée') : n ? h('span', { class: 'tag yellow' }, `${n} à voir`) : h('span', { class: 'tag green' }, 'ok'),
+            h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': x.keep ? 'Ignorer cette séance' : 'Reprendre cette séance', onclick: () => { x.keep = !x.keep; re(); } }, icon(x.keep ? 'trash' : 'plus', 15))),
+          dup ? h('p', { class: 'warn' }, icon('info', 16), ` Tu as déjà « ${dup.name} » ce jour-là, avec presque les mêmes exos. Touche + pour l’ajouter quand même.`) : same.length && x.keep ? h('p', { class: 'hint' }, `Tu as aussi « ${same[0].name} » ce jour-là.`) : null,
+          x.open ? h('div', { class: 'imp-body' },
+            h('div', { class: 'row2' },
+              Field('Date', h('input', { class: 'input' + (x.date ? '' : ' need'), type: 'date', value: x.date || '', max: todayISO(), 'aria-label': 'Date de la séance', onchange: (e) => { x.date = e.target.value || null; re(); } })),
+              Field('Nom', h('input', { class: 'input', value: x.name, maxLength: 60, placeholder: 'Facultatif', 'aria-label': 'Nom de la séance', oninput: (e) => { x.name = e.target.value; } }))),
+            x.items.map((it, i) => EditExCard(x, it, i, re, { tag: Tag(it, re), onVar: (old) => { it.guess = false; it.from = old; } })),
+            x.miss.map((m, k) => h('div', { class: 'card tight imp-miss' }, h('p', {}, h('strong', {}, `« ${m.name} »`), ' : exo non reconnu'),
+              h('p', { class: 'muted small' }, m.sets.map((q) => `${q.kg ?? '?'}×${q.reps ?? '?'}`).join(' · ') || 'aucune série lue'),
+              h('div', { class: 'row2' }, Btn('Choisir l’exo', () => openExercisePicker((exId, v) => { x.items.push({ exId, variant: v, src: m.name, note: m.note || undefined, sets: m.sets.map((q) => ({ kg: q.kg, reps: q.reps, rpe: q.rpe || null, done: true })) }); x.miss.splice(k, 1); re(); }, { title: m.name, cta: 'Choisir' }), 'small ghost', 'edit'),
+                Btn('Retirer', () => { x.miss.splice(k, 1); re(); }, 'small ghost', 'trash')))),
+            h('div', { class: 'row2' }, Btn('Ajouter un exo', () => openExercisePicker((exId, v) => { x.items.push({ exId, variant: v, sets: [{ kg: null, reps: null, rpe: null, done: true }] }); re(); }), 'small ghost', 'plus'),
+              x.items.length > 1 ? Btn('Ordre', () => openReorder(x, -1, re), 'small ghost', 'grip') : null)) : null);
+      }),
+      left ? h('p', { class: 'warn' }, icon('info', 16), ` ${left} point${left > 1 ? 's' : ''} à voir. Une série sans reps ne sera pas enregistrée.`) : null,
+      Btn(`Enregistrer ${kept.length} séance${kept.length > 1 ? 's' : ''}`, async () => {
         if (!kept.length) return toast('Aucune séance à enregistrer');
-        if (missing) return toast('Ajoute la date de chaque séance');
-        if (unmatched) return toast('Choisis l’exercice correspondant (ou retire-le)');
-        const p = me();
+        const noDate = kept.find((x) => !x.date || x.date > todayISO());
+        if (noDate) { noDate.open = true; re(); return toast('Ajoute la date de chaque séance'); }
+        const nm = kept.find((x) => x.miss.length);
+        if (nm) { nm.open = true; re(); return toast('Choisis l’exo non reconnu (ou retire-le)'); }
+        const lost = kept.reduce((a, x) => a + x.items.reduce((b, it) => b + it.sets.filter((q) => !(q.reps > 0)).length, 0), 0);
+        if (lost && !(await confirmSheet(`${lost} série${lost > 1 ? 's' : ''} sans reps : elle${lost > 1 ? 's' : ''} ne ser${lost > 1 ? 'ont' : 'a'} pas enregistrée${lost > 1 ? 's' : ''}. Continuer ?`, 'Continuer'))) return;
+        const before = gameSnapshot(pid);
         let n = 0;
-        const before = gameSnapshot(p.id);
-        for (const s of kept) {
-          const items = s.items.map((it) => {
-            const ex = L.getEx(db, it.exId), v = L.normVariant(ex, it.variant || {});
-            const sets = it.sets.filter((x) => x.reps > 0).map((x) => ({ kg: x.kg == null ? (L.isBW(v) ? 0 : null) : (L.isBW(v) ? x.kg : Math.abs(x.kg)), reps: x.reps, rpe: x.rpe || null, done: true }));
-            return sets.length ? { exId: it.exId, variant: v, sets, ...(it.note ? { note: it.note } : {}) } : null;
-          }).filter(Boolean);
-          if (!items.length) continue;
-          const start = new Date(`${s.date}T18:00`).getTime();
-          db.workouts.push({ id: uid(), pid: p.id, date: s.date, start, end: start + 3600e3, name: s.name || `Séance du ${fmtDate(s.date)}`, notes: 'Importée', readiness: null, items });
+        for (const x of kept) {
+          const w = { items: x.items.map((it) => { const v = vOf(it); return { exId: it.exId, variant: v, sets: it.sets.filter((q) => q.reps > 0).map(({ doubt, ...q }) => ({ ...q, kg: q.kg == null ? (L.isBW(v) ? 0 : null) : L.isBW(v) ? q.kg : Math.abs(q.kg) })), ...(it.group ? { group: it.group } : {}), ...(it.note ? { note: it.note } : {}) }; }).filter((it) => it.sets.length) };
+          if (!w.items.length) continue;
+          cleanGroups(w);
+          const start = new Date(`${x.date}T18:00`).getTime();
+          db.workouts.push({ id: uid(), pid, date: x.date, start, end: start + 3600e3, name: x.name.trim() || `Séance du ${fmtDate(x.date)}`, notes: 'Importée', readiness: null, items: w.items });
           n++;
         }
         save(); scheduleSync(2000);
-        logProgress(p.id, before, gameSnapshot(p.id));
+        logProgress(pid, before, gameSnapshot(pid));
         closeAllSheets(); ui.muscuSub = 'hist'; ui.tab === 'muscu' ? render() : go('muscu');
         toast(`${n} séance${n > 1 ? 's' : ''} importée${n > 1 ? 's' : ''}`);
       }, 'primary wide', 'check'),
@@ -1513,7 +1586,7 @@ async function cancelWorkout() {
 // ---------- Gamification : fin de séance ----------
 function gameSnapshot(pid) {
   const st = G.playerStats(db, pid);
-  return { total: st.total, ledger: st.ledger, lvl: G.level(st.total), ach: G.achievements(db, pid) };
+  return { total: st.total, ledger: st.ledger, lvl: G.level(st.total), ach: st.ach };
 }
 function fanfare() {
   navigator.vibrate?.([60, 40, 60, 40, 180]); // Android ; iPhone ne permet pas la vibration aux applis web
@@ -1533,11 +1606,11 @@ const Confetti = () => h('div', { class: 'confetti', 'aria-hidden': 'true' }, Ar
 // Bloc XP + succès (affiché dans le récap de séance / sortie)
 function GainBlock(before, after, id) {
   const e = after.ledger.find((x) => x.id === id);
-  const up = after.lvl.n > before.lvl.n;
+  const up = after.lvl.n > before.lvl.n, won = after.ach.filter((a) => a.ok && !before.ach.find((b) => b.id === a.id)?.ok);
   return h('div', { class: 'xp-card card' },
     Confetti(),
-    h('p', { class: 'xp-big' }, `+${e?.xp || 0} XP`),
-    h('div', { class: 'xp-parts' }, (e?.parts || []).map(([lab, n]) => h('div', { class: 'np-row' }, h('span', {}, lab), h('strong', {}, `+${n}`)))),
+    h('p', { class: 'xp-big' }, `+${(e?.xp || 0) + won.reduce((a, x) => a + x.xp, 0)} XP`),
+    h('div', { class: 'xp-parts' }, [...(e?.parts || []), ...won.map((a) => [`Succès : ${a.name}`, a.xp])].map(([lab, n]) => h('div', { class: 'np-row' }, h('span', {}, lab), h('strong', {}, `+${n}`)))),
     LevelBar(after.lvl, up));
 }
 // Succès et niveaux gagnés → boîte de notifications (cloche en haut)
@@ -1583,7 +1656,8 @@ function LevelBar(lvl, up = false) {
     h('div', { class: 'xp-row' }, h('strong', {}, `Niveau ${lvl.n} · ${lvl.title}`), h('span', { class: 'muted small' }, `${lvl.xp} / ${lvl.to} XP`)),
     h('span', { class: 'xp-track' }, h('span', { style: { width: `${Math.round(lvl.pct * 100)}%` } })));
 }
-function markAchSeen() { db.settings.achSeen = G.achievements(db, me().id).filter((a) => a.ok).map((a) => a.id); S.save(); }
+function keepWon() { const p = me(); if (p) p.won = G.achievements(db, p.id).filter((a) => a.ok && G.KEEP_ACH.includes(a.id)).map((a) => a.id); }
+function markAchSeen() { keepWon(); db.settings.achSeen = G.achievements(db, me().id).filter((a) => a.ok).map((a) => a.id); S.save(); }
 async function finishWorkout() {
   const w = db.activeWorkout;
   const items = w.items.map((it) => ({ exId: it.exId, variant: vOf(it), sets: it.sets.filter((s) => s.done && s.reps > 0), ...(it.group ? { group: it.group } : {}), ...(it.note ? { note: it.note } : {}) })).filter((it) => it.sets.length);
@@ -1692,6 +1766,32 @@ function openWorkoutDetail(w) {
       (db.activeWorkout ? null : Btn('Refaire', () => createWorkout(w), 'primary', 'play'))),
   ]);
 }
+// Un exo modifiable (séance passée ou import) : image, variante, séries, note
+function EditExCard(w, it, i, re, { tag = null, onVar = null, need = false } = {}) {
+  const ex = L.getEx(db, it.exId), v = vOf(it);
+  return h('div', { class: 'card tight edit-ex' },
+    h('div', { class: 'ex-head' }, ExoImg(ex, v),
+      h('div', { class: 'ex-title' }, h('h3', {}, ex.name),
+        L.hasOptions(ex) ? h('button', { class: 'variant-btn', type: 'button', onclick: () => openVariantSheet(ex, v, (nv) => { const old = { exId: it.exId, vk: vkOf(it) }; it.variant = nv; onVar?.(old); re(); }, { cta: 'Valider' }) }, L.variantLabel(ex, v) || L.EQUIP[v.equip], icon('edit', 13)) : null,
+        it.group ? h('p', { class: 'muted small' }, 'superset') : null),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Retirer ${ex.name}`, onclick: () => { w.items.splice(i, 1); cleanGroups(w); re(); } }, icon('trash', 18))),
+    tag ? h('div', { class: 'imp-tags' }, tag) : null,
+    h('div', { class: 'sets' }, it.sets.map((s, si) => {
+      const nb = it.sets.slice(0, si + 1).filter(L.isWork).length, fe = FEEL.find((x) => x[0] === s.rpe);
+      const idx = h('button', { class: 'idx-btn' + (s.t ? ' t-' + s.t : '') + (fe && s.t !== 'w' ? ' f' + fe[0] : ''), type: 'button', 'aria-label': `Série ${si + 1} : type et ressenti`, onclick: () => { if (!dragJustEnded) openFeel(s, false, re, { n: si + 1 }); } }, s.t === 'w' ? 'É' : s.t === 'd' ? 'D' : String(nb));
+      if (it.sets.length > 1) attachSetDrag(idx, it, si, re);
+      return h('div', { class: 'set-row edit' + (s.doubt ? ' doubt' : '') }, idx,
+        L.isBW(v) ? BWLoad(s, si, re) : numInput(s.kg, (e) => { s.kg = parseNum(e.target.value); delete s.doubt; }, { class: 'num', placeholder: '0', 'aria-label': `Charge série ${si + 1}` }),
+        h('input', { class: 'num', inputMode: 'numeric', value: s.reps ?? '', placeholder: 'reps', autocomplete: 'off', 'aria-label': `Répétitions série ${si + 1}`, oninput: (e) => { delete s.doubt; const n = parseNum(e.target.value); s.reps = n == null ? null : Math.max(0, Math.round(n)); } }),
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Supprimer la série ${si + 1}`, onclick: () => { it.sets.splice(si, 1); re(); } }, icon('x', 16)));
+    })),
+    h('p', { class: 'hint' }, `${L.loadShort(v)} · reps`),
+    h('div', { class: 'ex-actions' },
+      Btn('Série', () => { const pr = it.sets.at(-1); it.sets.push({ kg: pr?.kg ?? null, reps: pr?.reps ?? null, rpe: null, done: true, ...(pr?.band ? { band: pr.band } : {}) }); re(); }, 'small ghost', 'plus'),
+      Btn('Changer d’exo', () => openExercisePicker((exId, nv) => { const old = { exId: it.exId, vk: vkOf(it) }; it.exId = exId; it.variant = nv; onVar?.(old); re(); }, { title: 'Remplacer par…', cta: 'Remplacer' }), 'small ghost', 'repeat'),
+      Btn(it.note ? 'Modifier la note' : 'Note', () => editNote(it, re), 'small ghost', 'edit')),
+    it.note ? h('p', { class: 'ex-note old' }, icon('edit', 13), it.note) : null);
+}
 // ---------- Modifier une séance déjà faite (on travaille sur une copie) ----------
 function openEditWorkout(w0) {
   const w = JSON.parse(JSON.stringify(w0));
@@ -1709,30 +1809,7 @@ function openEditWorkout(w0) {
       h('div', { class: 'row2' },
         Field('Date', h('input', { class: 'input', type: 'date', value: w.date, max: todayISO(), onchange: (e) => { w.date = e.target.value; } })),
         Field('Durée (min)', numInput(f.dur, (e) => { f.dur = parseNum(e.target.value); }))),
-      w.items.map((it, i) => {
-        const ex = L.getEx(db, it.exId), v = vOf(it);
-        return h('div', { class: 'card tight edit-ex' },
-          h('div', { class: 'ex-head' }, ExoImg(ex, v),
-            h('div', { class: 'ex-title' }, h('h3', {}, ex.name),
-              L.hasOptions(ex) ? h('button', { class: 'variant-btn', type: 'button', onclick: () => openVariantSheet(ex, v, (nv) => { it.variant = nv; re(); }, { cta: 'Valider' }) }, L.variantLabel(ex, v) || L.EQUIP[v.equip], icon('edit', 13)) : null,
-              it.group ? h('p', { class: 'muted small' }, 'superset') : null),
-            h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Retirer ${ex.name}`, onclick: () => { w.items.splice(i, 1); cleanGroups(w); re(); } }, icon('trash', 18))),
-          h('div', { class: 'sets' }, it.sets.map((s, si) => {
-            const nb = it.sets.slice(0, si + 1).filter(L.isWork).length, fe = FEEL.find((x) => x[0] === s.rpe);
-            const idx = h('button', { class: 'idx-btn' + (s.t ? ' t-' + s.t : '') + (fe && s.t !== 'w' ? ' f' + fe[0] : ''), type: 'button', 'aria-label': `Série ${si + 1} : type et ressenti`, onclick: () => { if (!dragJustEnded) openFeel(s, false, re, { n: si + 1 }); } }, s.t === 'w' ? 'É' : s.t === 'd' ? 'D' : String(nb));
-            if (it.sets.length > 1) attachSetDrag(idx, it, si, re);
-            return h('div', { class: 'set-row edit' }, idx,
-              L.isBW(v) ? BWLoad(s, si, re) : numInput(s.kg, (e) => { s.kg = parseNum(e.target.value); }, { class: 'num', placeholder: '0', 'aria-label': `Charge série ${si + 1}` }),
-              h('input', { class: 'num', inputMode: 'numeric', value: s.reps ?? '', placeholder: 'reps', autocomplete: 'off', 'aria-label': `Répétitions série ${si + 1}`, oninput: (e) => { const n = parseNum(e.target.value); s.reps = n == null ? null : Math.max(0, Math.round(n)); } }),
-              h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Supprimer la série ${si + 1}`, onclick: () => { it.sets.splice(si, 1); re(); } }, icon('x', 16)));
-          })),
-          h('p', { class: 'hint' }, `${L.loadShort(v)} · reps`),
-          h('div', { class: 'ex-actions' },
-            Btn('Série', () => { const pr = it.sets.at(-1); it.sets.push({ kg: pr?.kg ?? null, reps: pr?.reps ?? null, rpe: null, done: true, ...(pr?.band ? { band: pr.band } : {}) }); re(); }, 'small ghost', 'plus'),
-            Btn('Changer d’exo', () => openExercisePicker((exId, nv) => { it.exId = exId; it.variant = nv; re(); }, { title: 'Remplacer par…', cta: 'Remplacer' }), 'small ghost', 'repeat'),
-            Btn(it.note ? 'Modifier la note' : 'Note', () => editNote(it, re), 'small ghost', 'edit')),
-          it.note ? h('p', { class: 'ex-note old' }, icon('edit', 13), it.note) : null);
-      }),
+      w.items.map((it, i) => EditExCard(w, it, i, re)),
       h('div', { class: 'row2' },
         Btn('Ajouter un exo', () => openExercisePicker((exId, v) => { w.items.push({ exId, variant: v, sets: [{ kg: null, reps: null, rpe: null, done: true }] }); re(); }), 'ghost', 'plus'),
         w.items.length > 1 ? Btn('Ordre', () => openReorder(w, -1, re), 'ghost', 'grip') : null),
@@ -1984,17 +2061,15 @@ function openExerciseDetail(exId, vk0 = null) {
   const all = L.exHistory(db, p.id, exId);
   const vks = [...new Map(all.map((x) => [x.vk, x.v])).entries()];
   let vk = vk0 && vks.some(([k]) => k === vk0) ? vk0 : vks[0]?.[0] ?? L.vkey(L.normVariant(ex));
-  const e = { repMin: ex.repMin, repMax: ex.repMax, inc: ex.incOverride };
+  const e = { repMin: ex.repMin, repMax: ex.repMax, inc: ex.incOverride }, pg = { m: 'force', per: 'all', pick: null };
   const sh = openSheet(ex.name, (sh) => {
     const H = L.exHistory(db, p.id, exId, vk);
     const curV = vks.find(([k]) => k === vk)?.[1] || L.normVariant(ex);
-    const usesBw = ['pdc', 'lest', 'assiste'].includes(curV.equip);
     return [
       ExoImg(ex, curV, true),
-      vks.length > 1 ? Chips(vks.map(([k, v]) => [k, L.variantLabel(ex, v, true) || L.EQUIP[v.equip]]), vk, (k) => { vk = k; sh.refresh(); }, 'scroll') : null,
+      vks.length > 1 ? Chips(vks.map(([k, v]) => [k, L.variantLabel(ex, v, true) || L.EQUIP[v.equip]]), vk, (k) => { vk = k; pg.pick = null; sh.refresh(); }, 'scroll') : null,
       Suggestion(L.suggest(db, p.id, exId, vk), H[0]),
-      H.length >= 2 ? h('div', { class: 'card tight' }, h('p', { class: 'label' }, usesBw ? '1RM estimé (poids de corps inclus, kg)' : '1RM estimé (kg)'),
-        lineChart({ series: [{ points: H.map((x) => ({ date: x.date, v: x.e1rm })), color: cssVar('--lime'), area: true, dots: true }] })) : null,
+      ProgCard(H, ex, curV, pg, () => sh.refresh()),
       all.length ? Section('Historique', null, h('div', { class: 'list compact' }, all.slice(0, 25).map((x) =>
         h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(x.date)),
           h('span', {}, x.sets.map((s) => `${s.band || kgShort(x.v, s.kg)}×${s.reps}`).join(' · ') + (x.ss ? ' (superset)' : ''), vks.length > 1 ? h('small', { class: 'muted' }, L.variantLabel(ex, x.v, true)) : null),
@@ -2511,7 +2586,7 @@ function BigCelebration(kind, c = {}) {
   return h('div', { class: 'celeb celeb-' + kind, role: 'img', 'aria-label': 'Le Big te félicite : ' + k[tone](c) },
     h('div', { class: 'celeb-stage' },
       h('span', { class: 'celeb-spark s1' }), h('span', { class: 'celeb-spark s2' }), h('span', { class: 'celeb-spark s3' }),
-      h('img', { src: 'icons/big.webp', alt: '', class: 'big-av celeb-av', width: 96, height: 96, decoding: 'async' }),
+      h('img', { src: bigSrc(), alt: '', class: 'big-av celeb-av', width: 96, height: 96, decoding: 'async' }),
       h('span', { class: 'celeb-badge' }, icon(k.ic, 16))),
     h('p', { class: 'celeb-say' }, k[tone](c)));
 }
@@ -2523,7 +2598,9 @@ function celebKind({ before, after, prs = 0, legs = 0, tired = false, run = fals
   if (tired) return 'tired';
   return 'done';
 }
-const BigAv = (cls = '') => h('img', { src: 'icons/big.webp', alt: '', class: 'big-av ' + cls, width: 64, height: 64, decoding: 'async' });
+// Bonnet de Noël du 1er décembre au 6 janvier
+const bigSrc = () => { const t = todayISO().slice(5); return t >= '12-01' || t <= '01-06' ? 'icons/big-noel.webp' : 'icons/big.webp'; };
+const BigAv = (cls = '') => h('img', { src: bigSrc(), alt: '', class: 'big-av ' + cls, width: 64, height: 64, decoding: 'async' });
 const bigReady = () => (BIG_PROXY_URL ? !!db.settings.accessCode : !!db.settings.aiKey);
 function Coach(p) {
   const log = db.coachLog.filter((c) => c.pid === p.id);
@@ -2794,9 +2871,10 @@ function openSettings() {
       h('p', { class: 'label mt' }, 'Fichier de sauvegarde'),
       h('div', { class: 'row2' }, Btn('Exporter', exportData, 'ghost', 'download'), Btn('Importer', importData, 'ghost', 'upload')),
       h('p', { class: 'hint' }, 'Exporter crée un fichier .json (iPhone : enregistre-le dans Fichiers / iCloud Drive). Importer le restaure sur n’importe quel téléphone. Les codes et clés ne sont jamais exportés.'),
-      h('p', { class: 'label mt' }, 'Copie lisible (texte)'),
-      h('div', { class: 'row2' }, Btn('Exporter en texte', () => exportText(), 'ghost', 'download'), Btn('Copier le texte', () => copyText(), 'ghost', 'copy')),
-      h('p', { class: 'hint' }, `Toutes tes séances, pesées, mensurations et sorties en texte clair (.md), lisible dans Notes, Samsung Notes ou n’importe quel éditeur — même sans l’appli.${db.settings.lastExport ? ` Dernière copie : ${relDay(new Date(db.settings.lastExport).toISOString().slice(0, 10)).toLowerCase()}.` : ''}`),
+      h('p', { class: 'label mt' }, 'Carnet en texte (.md)'),
+      Btn('Enregistrer ou copier mon carnet', () => openCarnet(), 'ghost wide', 'download'),
+      FolderCard(sh),
+      h('p', { class: 'hint' }, `Tout ce que tu notes, sans perte, lisible dans n’importe quel éditeur. L’appli peut aussi le relire : Fonte → Ajouter une séance passée → Importer un texte.${db.settings.lastExport ? ` Dernière copie : ${relDay(new Date(db.settings.lastExport).toISOString().slice(0, 10)).toLowerCase()}.` : ''}`),
       h('div', { class: 'list mt' }, Row({ ic: 'trash', title: 'Corbeille', sub: `${(db.trash || []).filter((e) => e.item.pid === me().id).length} élément(s) · gardés 30 jours`, onclick: () => openTrash() })),
       Btn('Tout effacer', async () => { if (await confirmSheet('Effacer TOUTES les données de ce téléphone ? Action irréversible.', 'Tout effacer', true)) { db = S.wipe(); syncChecked = false; closeAllSheets(); render(); } }, 'danger-ghost wide', 'trash')),
     Section('Aide', null, h('div', { class: 'list' },
@@ -2992,7 +3070,7 @@ function applyRemote(r) {
   if (!data.profiles.some((p) => p.id === data.active)) data.active = data.profiles[0]?.id || null;
   db = data;
   S.replace(db);
-  closeAllSheets(); render();
+  closeAllSheets(); render(); folderSoon();
 }
 // Compare le téléphone et le cloud : récupère, envoie, ou demande en cas de conflit.
 async function checkSync() {
@@ -3061,84 +3139,80 @@ function BandsCard(sh) {
     }, 'ghost wide small', 'plus'),
     h('p', { class: 'hint' }, 'Repère : un élastique léger aide d’environ 5–15 kg, un moyen 15–25 kg, un fort 25–40 kg. L’aide exacte varie selon la tension.'));
 }
-// ---------- Copie lisible (Markdown) ----------
-function buildMarkdown(pid) {
-  const p = db.profiles.find((x) => x.id === pid);
-  const L1 = [];
-  const kgT = (v, s) => (s.band ? `élastique ${s.band}` : L.kgLabel(v, s.kg));
-  L1.push(`# Fonte & Foulée — carnet de ${p.name}`, '', `Exporté le ${fmtDateLong(todayISO())} (v${VERSION}).`, '');
-  L1.push('## Profil', '', `- Taille : ${p.height ?? '?'} cm`, `- Sexe : ${p.sex === 'F' ? 'femme' : 'homme'}`, ...(p.birth ? [`- Naissance : ${p.birth}`] : []), ...(p.bigNotes ? [`- Notes pour le Big : ${p.bigNotes.replace(/\n/g, ' ')}`] : []), '');
-  const st = G.playerStats(db, pid), lvl = G.level(st.total);
-  L1.push(`- Niveau ${lvl.n} · ${lvl.title} (${st.total} XP)`, `- Succès : ${G.achievements(db, pid).filter((a) => a.ok).map((a) => a.name).join(', ') || 'aucun'}`, '');
-  const W = mine(db.weights).sort(byDate);
-  L1.push('## Pesées', '');
-  if (W.length) { L1.push('| Date | Poids | À jeun | Toilettes |', '|---|---|---|---|'); for (const w of W) L1.push(`| ${w.date} | ${fmt(w.kg, 1)} kg | ${w.fasted == null ? '–' : w.fasted ? 'oui' : 'non'} | ${w.toilet == null ? '–' : w.toilet ? 'oui' : 'non'} |`); } else L1.push('Aucune.');
-  L1.push('');
-  const M = mine(db.measures).sort(byDate);
-  L1.push('## Mensurations (cm)', '');
-  if (M.length) {
-    L1.push(`| Date | ${L.MEASURES.map(([, l]) => l).join(' | ')} |`, `|---|${L.MEASURES.map(() => '---').join('|')}|`);
-    for (const m of M) L1.push(`| ${m.date} | ${L.MEASURES.map(([k]) => (m[k] == null ? '–' : fmt(m[k], 1))).join(' | ')} |`);
-  } else L1.push('Aucune.');
-  L1.push('');
-  const F = mine(db.meals).sort(byDate), FT = Object.fromEntries([...N.DAILY, ...N.WEEKLY].map((x) => [x[0], x[1]]));
-  if (F.length) L1.push('## Alimentation (principes cochés)', '', ...F.map((m) => `- ${m.date} : ${m.ok.map((x) => FT[x]).join(', ')}`), '');
-  L1.push('## Séances de musculation (Fonte)', '');
-  const WS = mine(db.workouts).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
-  if (!WS.length) L1.push('Aucune.', '');
-  for (const w of WS) {
-    L1.push(`### ${w.date} — ${w.name || 'Séance'}`, '');
-    const meta = [w.end ? `durée ${fmtDur((w.end - w.start) / 1000)}` : null, w.readiness ? `forme : ${L.formLabel(w.readiness)}` : null].filter(Boolean);
-    if (meta.length) L1.push(`_${meta.join(' · ')}_`, '');
-    for (const it of w.items) {
-      const ex = L.getEx(db, it.exId), v = vOf(it), lab = L.variantLabel(ex, v);
-      L1.push(`- **${ex.name}**${lab ? ` (${lab})` : ''}${it.group ? ' — superset' : ''}`);
-      it.sets.filter((x) => x.done).forEach((x, i) => L1.push(`  - ${x.t ? SET_TYPES[x.t] : `Série ${i + 1}`} : ${kgT(v, x)} × ${x.reps}${x.rpe ? ` — ${feelLabel(x.rpe)}` : ''}`));
-      if (it.note) L1.push(`  - Note : ${it.note}`);
-    }
-    if (w.notes) L1.push('', `Note de séance : ${w.notes}`);
-    L1.push('');
-  }
-  L1.push('## Sorties (Foulée)', '');
-  const R = mine(db.sprints).filter((x) => x.status === 'done').sort(byDate);
-  if (!R.length) L1.push('Aucune.', '');
-  for (const r of R) {
-    const k = L.RUN_KINDS[L.kindOf(r)];
-    L1.push(`### ${r.date} — ${r.title || k.label}`, '');
-    if (r.km) L1.push(`- ${fmt(r.km, 2)} km${r.dur ? ` en ${L.fmtDuration(r.dur)} (${L.fmtPace(L.paceOf(r.km, r.dur))})` : ''}${r.elev ? ` · D+ ${r.elev} m` : ''}${r.hr ? ` · FC moy. ${r.hr}` : ''}`);
-    for (const b of r.blocks || []) L1.push(`- ${b.reps} × ${b.dist} m (${L.STARTS[b.start] || b.start})${b.times?.filter(Boolean).length ? ` : ${b.times.filter(Boolean).map((t) => fmt(t, 2) + ' s').join(', ')}` : ''}`);
-    if (r.notes) L1.push(`- Note : ${r.notes}`);
-    L1.push('');
-  }
-  L1.push('## Records', '');
-  const keys = new Map();
-  for (const w of WS) for (const it of w.items) keys.set(it.exId + '#' + vkOf(it), it);
-  for (const it of keys.values()) {
-    const H = L.exHistory(db, pid, it.exId, vkOf(it));
-    if (!H.length) continue;
-    const b = H.reduce((a, x) => (x.e1rm > a.e1rm ? x : a));
-    L1.push(`- ${exTitle(it)} : 1RM estimé ${fmt(b.e1rm)} kg (${b.date})`);
-  }
-  const pbs = L.sprintPBs(db, pid);
-  for (const k of Object.keys(pbs)) L1.push(`- ${L.pbLabel(pbs[k])} : ${fmt(pbs[k].t, 2)} s (${pbs[k].date})`);
-  L1.push('');
-  return L1.join('\n');
+// ---------- Carnet en texte, sans perte ----------
+const slug = (n) => norm(n).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'moi';
+function carnetPeriod(k) {
+  const t = todayISO();
+  if (k === 'all') return ['0000-01-01', '9999-12-31', null, 'complet'];
+  if (k === 'month') return [t.slice(0, 7) + '-01', t.slice(0, 7) + '-31', `mois ${t.slice(5, 7)}/${t.slice(0, 4)}`, t.slice(0, 7)];
+  const ws = k === 'last' ? L.weekStart(addDays(t, -7)) : L.weekStart(t);
+  return [ws, addDays(ws, 6), `semaine du ${ws.split('-').reverse().join('/')}`, `semaine-${ws}`];
 }
-async function exportText() {
-  const p = me();
-  const md = buildMarkdown(p.id);
-  const name = `fonte-foulee-${norm(p.name).replace(/[^a-z0-9]+/g, '-')}-${todayISO()}.md`;
-  db.settings.lastExport = Date.now(); save();
+// Le dimanche et le lundi : proposer le carnet de la semaine (une fois), si rien n'est déjà copié sur l'ordinateur
+const carnetWeek = () => (new Date().getDay() === 0 ? 'week' : 'last');
+function carnetDue(p) {
+  if (![0, 1].includes(new Date().getDay()) || folderOn) return false;
+  const [a, b] = carnetPeriod(carnetWeek());
+  return db.settings.carnetSeen !== a && [db.workouts, db.sprints, db.weights, db.measures].some((l) => l.some((x) => x.pid === p.id && x.date >= a && x.date <= b));
+}
+function openCarnet(k0 = null) {
+  const p = me(), st = { k: k0 === 'week' ? carnetWeek() : 'all' };
+  const text = () => { const [a, b, lab] = carnetPeriod(st.k); return K.buildCarnet(db, p.id, a, b, lab); };
+  const done = () => { db.settings.lastExport = Date.now(); if (k0) db.settings.carnetSeen = carnetPeriod(carnetWeek())[0]; save(); };
+  openSheet('Mon carnet', (sh) => {
+    const md = text();
+    return [
+      Chips([['all', 'Tout'], ['month', 'Ce mois-ci'], ['week', 'Cette semaine'], ['last', 'Semaine dernière']], st.k, (k) => { st.k = k; sh.refresh(); }, 'wrap'),
+      h('pre', { class: 'carnet' }, md.length > 6000 ? md.slice(0, 6000) + '\n…' : md),
+      h('div', { class: 'row2' },
+        Btn('Copier', async () => { try { await navigator.clipboard.writeText(md); done(); toast('Copié : colle-le dans une note'); } catch { toast('Copie impossible ici : utilise « Enregistrer »'); } }, 'ghost', 'copy'),
+        Btn('Enregistrer', async () => {
+          const name = `carnet-${slug(p.name)}-${carnetPeriod(st.k)[3]}${st.k === 'all' ? '-' + todayISO() : ''}.md`;
+          try {
+            const file = new File([md], name, { type: 'text/markdown' });
+            if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Mon carnet Fonte & Foulée' }); done(); return; }
+          } catch (e) { if (e?.name === 'AbortError') return; }
+          download(name, md, 'text/markdown'); done(); toast('Carnet enregistré');
+        }, 'primary', 'download')),
+    ];
+  }, { full: true, onClose: () => { if (k0) { db.settings.carnetSeen = carnetPeriod(carnetWeek())[0]; save(); render(); } } });
+}
+async function importCarnet(text) {
+  const pid = me().id, c = K.parseCarnet(db, text, pid);
+  const tot = ['workouts', 'sprints', 'weights', 'measures'].map((k) => c[k].length);
+  if (!tot.some(Boolean)) return toast('Ce carnet est vide');
+  if (!(await confirmSheet(`Carnet reconnu : ${tot[0]} séance${tot[0] > 1 ? 's' : ''}, ${tot[1]} sortie${tot[1] > 1 ? 's' : ''}, ${tot[2]} pesée${tot[2] > 1 ? 's' : ''}, ${tot[3]} relevé${tot[3] > 1 ? 's' : ''}.${c.bad.length ? ` ${c.bad.length} ligne${c.bad.length > 1 ? 's' : ''} non comprise${c.bad.length > 1 ? 's' : ''}, ignorée${c.bad.length > 1 ? 's' : ''}.` : ''} Ce que tu as déjà ne sera pas doublé.`, 'Ajouter'))) return;
+  const before = gameSnapshot(pid), copy = JSON.parse(JSON.stringify(db)), n = K.mergeCarnet(copy, c, pid);
+  const clean = S.sanitize(copy); // mêmes contrôles que toute donnée importée
+  for (const k of ['workouts', 'sprints', 'weights', 'measures', 'meals', 'customEx']) db[k] = clean[k];
+  save(); scheduleSync(2000); logProgress(pid, before, gameSnapshot(pid));
+  closeAllSheets(); render();
+  const s2 = n.workouts + n.sprints + n.weights + n.measures;
+  toast(s2 ? `${s2} élément${s2 > 1 ? 's' : ''} ajouté${s2 > 1 ? 's' : ''}` : 'Tout était déjà dans l’appli');
+}
+// ---------- Copie automatique dans un dossier de l'ordinateur ----------
+let folderOn = false, folderWait = false, folderTimer = null, folderMsg = '', folderBusy = false;
+async function folderSync(ask = false) {
+  if (!K.folderOk() || !db?.profiles.length || folderBusy) return;
+  const d = await K.getFolder();
+  folderOn = !!d;
+  if (!d) return;
+  folderBusy = true;
   try {
-    const file = new File([md], name, { type: 'text/markdown' });
-    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Mon carnet Fonte & Foulée' }); return; }
-  } catch (e) { if (e?.name === 'AbortError') return; }
-  download(name, md, 'text/markdown');
-  toast('Copie texte exportée');
+    const ok = await K.folderReady(d, ask), was = folderWait;
+    folderWait = !ok;
+    if (ok) { const r = await K.writeFolder(d, db, slug); folderMsg = `« ${d.name} » à jour, ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`; if (ask) toast(r.written ? `Dossier mis à jour (${r.written} fichier${r.written > 1 ? 's' : ''})` : 'Dossier déjà à jour'); }
+    if (was !== folderWait && !sheets.length && ui.tab === 'home') render();
+  } catch (e) { folderMsg = 'Écriture impossible : choisis de nouveau le dossier.'; if (ask) toast(folderMsg); } finally { folderBusy = false; }
 }
-async function copyText() {
-  try { await navigator.clipboard.writeText(buildMarkdown(me().id)); db.settings.lastExport = Date.now(); save(); toast('Copié : colle-le dans une note'); }
-  catch { toast('Copie impossible ici : utilise « Exporter en texte »'); }
+const folderSoon = () => { if (!folderOn) return; clearTimeout(folderTimer); folderTimer = setTimeout(() => folderSync(), 6000); };
+function FolderCard(sh) {
+  if (!K.folderOk()) return h('p', { class: 'hint' }, 'Sur ordinateur, avec Chrome ou Edge, tu peux choisir un dossier : ton carnet s’y copie tout seul à chaque ouverture de l’appli.');
+  return h('div', { class: 'card tight folder' }, h('h3', {}, 'Dossier de l’ordinateur'),
+    h('p', { class: 'muted small' }, folderOn ? folderMsg || 'Dossier choisi.' : 'Un carnet .md par mois et une sauvegarde complète, copiés à chaque ouverture de l’appli ici.'),
+    h('p', { class: 'hint' }, 'Ces fichiers sont lisibles par toute personne qui utilise cet ordinateur. Tes codes et clés n’y sont pas.'),
+    h('div', { class: 'row2' }, Btn(folderOn ? 'Changer' : 'Choisir un dossier', async () => { try { await K.pickFolder(); } catch (e) { if (e?.name !== 'AbortError') toast('Dossier refusé par le navigateur'); return; } folderOn = true; await folderSync(true); sh.refresh(); }, 'ghost', 'file'),
+      folderOn ? Btn('Arrêter', async () => { await K.dropFolder(); folderOn = folderWait = false; folderMsg = ''; sh.refresh(); toast('Copie arrêtée. Les fichiers déjà écrits restent.'); }, 'ghost', 'x') : null));
 }
 function exportData() {
   const copy = JSON.parse(JSON.stringify(db));
@@ -3212,6 +3286,8 @@ function start() {
   if (db.profiles.length) handleSpecialHash();
   render();
   if (db.profiles.length && db.settings.achSeen == null) markAchSeen();
+  if (db.profiles.length) keepWon();
+  if (db.profiles.length) setTimeout(() => folderSync(), 3000); // laisse d'abord la synchro récupérer les séances du téléphone
   // Nouveauté v2.2 : le personnage est proposé une seule fois
   if (db.profiles.length && db.settings.tutoDone && !db.settings.persoSeen && !db.activeWorkout) setTimeout(() => { if (!sheets.length) openPerso(true); }, 1200);
   // iPhone : rappels proposés à l'inscription dans Safari → on les repropose au 1er lancement depuis l'écran d'accueil

@@ -192,6 +192,7 @@ export function sanitize(o) {
     return {
       id: i, name: n, sex: p.sex === 'F' ? 'F' : 'M', birth: date(p.birth), height: num(p.height, 100, 250),
       activity: num(p.activity, 1.2, 2) ?? 1.55, color: oneOf(OLD_COLORS[p.color] || p.color, COLORS, COLORS[0]), ...(cleanPerso(p.av) ? { av: cleanPerso(p.av) } : {}),
+      ...(Array.isArray(p.won) ? { won: [...new Set(p.won.filter((x) => ['rankB', 'rankA', 'rankS', 'poly', 'rocket', 'runner'].includes(x)))] } : {}),
       remind: { on: p.remind?.on !== false, days, time: /^\d{2}:\d{2}$/.test(p.remind?.time) ? p.remind.time : '08:00' },
       bigNotes: str(p.bigNotes, 1500),
       ...(cleanFood(p.food) ? { food: cleanFood(p.food) } : {}),
@@ -312,7 +313,7 @@ export function sanitize(o) {
     bigAnim: s.bigAnim !== false,
     voice: s.voice === true,
     notifAsk: s.notifAsk === true,
-    lastExport: num(s.lastExport, 0, 1e14) || 0,
+    lastExport: num(s.lastExport, 0, 1e14) || 0, carnetSeen: date(s.carnetSeen),
     achLog: Array.isArray(s.achLog) ? s.achLog.filter((x) => x && typeof x.id === 'string' && /^[a-zA-Z0-9-]{1,24}$/.test(x.id) && Number.isFinite(x.t))
       .map((x) => ({ id: x.id, t: x.t, ...(typeof x.pid === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(x.pid) ? { pid: x.pid } : {}) })).slice(-200) : [],
     notifSeenAt: Number.isFinite(s.notifSeenAt) ? s.notifSeenAt : 0,

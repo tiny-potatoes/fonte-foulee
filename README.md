@@ -72,7 +72,7 @@ Bouton **Note** sur chaque exo pendant la séance (réglage du siège, prise, do
 6 axes notés D → S : **Départ** (30 m), **Vitesse** (100 m), **Allonge** (400 m), **Endurance** (allure sur 5 km et plus), **Volume** (km/semaine), **Régularité** (sorties/semaine). Les temps sont estimés depuis ta distance chronométrée la plus proche. Dans l'onglet Foulée, et sur l'accueil (bascule Fonte / Foulée).
 
 ### Niveaux, XP et succès
-Chaque séance rapporte de l'XP (participation, séries, records, perfs maintenues, supersets, régularité, bonus « mérite » les jours de fatigue). Les sorties Foulée aussi. Niveau + polygone de force sur l'accueil, liste des succès dans Réglages → Mes succès. Les succès débloqués et passages de niveau arrivent dans la **cloche** en haut. Bonus d'XP pour les séances **jambes**, pour un muscle retravaillé après 10 jours ou plus, et pour un retour après 3 semaines d'absence. 41 succès. Les stats « Depuis le début » sont dans **Succès & stats**. Fin de séance : vibration (Android), son et animation.
+Chaque séance rapporte de l'XP (participation, séries, records, perfs maintenues, supersets, régularité, bonus « mérite » les jours de fatigue). Les sorties Foulée aussi. Niveau + polygone de force sur l'accueil, liste des succès dans Réglages → Mes succès. Les succès débloqués et passages de niveau arrivent dans la **cloche** en haut. Bonus d'XP pour les séances **jambes**, pour un muscle retravaillé après 10 jours ou plus, et pour un retour après 3 semaines d'absence. 41 succès, qui rapportent chacun de l'XP selon leur difficulté (de +25 à +1000). Un succès gagné reste gagné, même si le rang redescend ensuite. Les stats « Depuis le début » sont dans **Succès & stats**. Fin de séance : vibration (Android), son et animation.
 
 ### Séance précédente & forme du jour
 - Chaque série affiche ce que tu as fait **la dernière fois** sur cet exo (colonne « Préc. ») : touche-la pour recopier charge et reps.
@@ -95,7 +95,9 @@ Sur la carte d'un exo : **« Superset »** → choisis l'exo à enchaîner (ou m
 Tractions, dips, pompes… : plus de choix « lesté / assisté ». Le bouton **+ / −** à côté des kilos : **+10** = 10 kg de lest, **−15** = 15 kg d'aide (élastique, machine), **0** = poids du corps seul. Enregistre tes élastiques (Réglages → Séance → Mes élastiques) pour les choisir sans taper de chiffre. La progression est continue : moins d'aide → poids du corps → plus de lest. Les anciennes séances « lesté » et « assisté » ont été fusionnées automatiquement.
 
 ### Séances passées et import de carnets
-**Fonte → Ajouter une séance passée** : à la main (date, heure, durée), ou en important un texte, un fichier .txt/.md (Notes iPhone, Samsung Notes) ou une photo de carnet. Le Big transcrit **sans rien inventer** (valeur illisible = laissée vide et surlignée) ; tu vérifies tout sur un écran de contrôle avant d'enregistrer. Sans le Big, l'import texte marche avec une ligne par exo (« DC barre 3x8 60kg », « Tractions 8/7/6 »).
+**Fonte → Ajouter une séance passée** : à la main (date, heure, durée), ou en important un texte, un fichier .txt/.md (Notes iPhone, Samsung Notes) ou une photo de carnet. Le Big transcrit **sans rien inventer** (valeur illisible = laissée vide et surlignée) ; tu vérifies tout avant d'enregistrer. Sans le Big, l'import texte marche avec une ligne par exo (« DC barre 3x8 60kg », « Tractions 8/7/6 », « 2x10 20kg puis 1x6 30kg »).
+
+L'écran de vérification est le même que « Modifier la séance ». Sous chaque exo, une étiquette dit s'il rejoint une progression existante (**Déjà suivi**) ou s'il en crée une (**Nouvelle progression**). Dans ce cas, « Comme d'habitude » reprend la prise et le matériel que tu utilises normalement, et « Changer aussi les autres » applique la correction à tout l'import. Une séance que tu as déjà ce jour-là est écartée par défaut.
 
 ### Ton personnage
 À la création du profil, ou dans **Réglages → Ton personnage** : homme ou femme, 5 couleurs de peau, et la coupe (dégradé, middle part, boucles, rasé ; queue de cheval, carré, chignon). Toutes les images d'exercices suivent. Chaque téléphone ne garde que les images de ses personnages.
@@ -119,7 +121,15 @@ Le rang global se calcule sur les muscles évalués, et reste « provisoire » t
 Pendant une séance, touche la **poignée ⠿** d'un exercice, puis glisse les lignes. Un superset se déplace en bloc ; la flèche tournante inverse l'ordre à l'intérieur.
 
 ### Corbeille et copie lisible
-Ce que tu supprimes (séances, sorties, pesées, mensurations) reste **30 jours** dans Réglages → Sauvegarde → Corbeille. **Exporter en texte** crée un carnet .md lisible partout (Notes, Samsung Notes…), même sans l'appli.
+Ce que tu supprimes (séances, sorties, pesées, mensurations) reste **30 jours** dans Réglages → Sauvegarde → Corbeille. 
+
+### Carnet (.md) et copie sur l'ordinateur
+**Réglages → Sauvegarde → Enregistrer ou copier mon carnet** : tout ce que tu as noté (séances, sorties, pesées, mensurations), en texte lisible partout, au choix sur la semaine, le mois ou tout. Rien n'est perdu : « Importer un texte » relit le carnet et n'ajoute que ce qui manque. Le dimanche et le lundi, l'accueil te propose d'enregistrer la semaine.
+
+**Dossier de l'ordinateur** (Chrome ou Edge sur PC/Mac) : ouvre l'appli sur l'ordinateur avec ton lien perso, puis choisis un dossier. À chaque ouverture, l'appli y écrit un fichier par mois et une sauvegarde complète. Le navigateur peut redemander l'autorisation. Les codes et clés n'y sont jamais écrits, mais ces fichiers sont lisibles par toute personne qui utilise l'ordinateur. Safari, Firefox et les téléphones ne savent pas le faire : utilise le bouton Enregistrer.
+
+### Courbes de progression
+Ouvre un exo : la carte **Ta progression** montre la force estimée, la charge ou le volume (ou les reps au poids du corps), sur 3 mois, 1 an ou tout. Touche un point pour voir la séance. **Fonte → Niveau** liste l'évolution de tous tes exos. Chaque combinaison de matériel et de prise a sa propre courbe.
 
 ### Le ressenti (RPE)
 Après chaque série validée, l'appli te demande comment tu te sens : **Facile** (4+ reps en réserve, « RIR »), **Correct** (3), **Dur** (2), **Très dur** (1), **À fond** (0, échec). Désactivable dans les réglages. Il sert à l'appli (un palier atteint « à fond » est consolidé avant de monter) et au Big.
@@ -252,7 +262,7 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/exercises.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v2.2.0` → `fonte-v2.2.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v2.3.0` → `fonte-v2.3.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
@@ -262,6 +272,7 @@ js/app.js             écrans & navigation
 js/logic.js           IMC, mensurations, Foulée
 js/exercises.js       exercices, variantes, surcharge progressive, rangs
 js/game.js            XP, niveaux, succès
+js/carnet.js          carnet .md (écriture, relecture) et dossier de l'ordinateur
 js/voice.js           compréhension des phrases (vocal, import de carnets)
 js/mic.js             micro → texte (enregistrement, envoi au relais)
 js/nutri.js           alimentation : principes et profil de départ

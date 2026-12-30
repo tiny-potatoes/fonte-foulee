@@ -812,3 +812,41 @@ button.exo-img.big { border: 0; padding: 0; cursor: zoom-in; }
 .check-line input { width: 22px; height: 22px; }
 .row.static .row-sub { white-space: normal; overflow: visible; }
 .imp-head:has(select) { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto; }
+
+/* v2.3 : import, carnet, courbes, XP des succès */
+.ach-xp { margin-top: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.ach.on .ach-xp { color: var(--gold); }
+.banner.carnet { --t: var(--violet); }
+pre.carnet { max-height: 46vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.55 ui-monospace, Menlo, Consolas, monospace; background: var(--surface-2); border-radius: 14px; padding: 12px; margin: 10px 0 14px; }
+.prog .seg { margin: 8px 0; }
+.prog-pick { font-size: 14px; margin: 6px 0; }
+.chart.tap { cursor: pointer; touch-action: manipulation; }
+.chart-pick { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart-dot { stroke: var(--surface); stroke-width: 2; }
+.spark { width: 66px; height: 28px; flex: none; }
+.prog-row { gap: 10px; }
+.delta { flex: none; min-width: 48px; text-align: right; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
+.prog-pick .delta { min-width: 0; }
+.delta.up { color: var(--green); }
+.delta.down { color: var(--orange); }
+.imp-w { background: var(--surface); border-radius: 18px; padding: 4px 12px; margin-bottom: 10px; }
+.imp-w.off .imp-open { opacity: 0.5; }
+.imp-bar { display: flex; align-items: center; gap: 8px; }
+.imp-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 58px; text-align: left; background: none; border: 0; color: inherit; padding: 0; }
+.imp-open .row-main { min-width: 0; }
+.imp-open strong, .imp-open small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-open small { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.imp-chev { transition: transform 0.18s; color: var(--muted); display: grid; }
+.imp-w.open .imp-chev { transform: rotate(90deg); }
+.imp-body { padding: 4px 0 10px; }
+.imp-body .edit-ex, .imp-miss { background: var(--surface-2); margin: 10px 0; }
+.imp-tag { display: flex; gap: 5px; align-items: center; font-size: 13px; font-weight: 600; margin: 4px 0; }
+.imp-tag.ok { color: var(--green); }
+.imp-tag.new { color: var(--violet); }
+.imp-tags { margin-top: 8px; }
+.imp-tags .imp-src { margin: 0 0 2px; }
+.imp-tags .chip-btn { margin: 2px 6px 4px 0; text-align: left; }
+.chip-btn.need { box-shadow: inset 0 0 0 1.5px var(--gold); }
+.chip-btn.go { color: #fff; background: var(--blue); }
+.set-row.edit.doubt { box-shadow: 0 0 0 1.5px var(--gold); border-radius: 12px; }
+.tag.green { color: var(--green); }

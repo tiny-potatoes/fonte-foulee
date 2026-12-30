@@ -1,7 +1,7 @@
 // Service worker : fonctionnement hors-ligne. N'intercepte QUE les fichiers du site (jamais l'API).
-const CACHE = 'fonte-v2.2.0';
-const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/push.js', 'js/exercises.js', 'js/game.js', 'js/voice.js', 'js/mic.js', 'js/mic-worklet.js', 'js/nutri.js', 'js/imgs.js', 'js/perso.js',
-  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/big.webp'];
+const CACHE = 'fonte-v2.3.0';
+const ASSETS = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/util.js', 'js/store.js', 'js/logic.js', 'js/charts.js', 'js/coach.js', 'js/config.js', 'js/sync.js', 'js/push.js', 'js/exercises.js', 'js/game.js', 'js/voice.js', 'js/mic.js', 'js/mic-worklet.js', 'js/nutri.js', 'js/imgs.js', 'js/perso.js', 'js/carnet.js',
+  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/big.webp', 'icons/big-noel.webp'];
 
 // Planches d'images des exercices : cache à part, gardé d'une version à l'autre (changer le numéro si les images changent)
 const IMG_CACHE = 'fonte-img-3';

@@ -2,7 +2,7 @@
 import { h, isoToDate, fmt } from './util.js';
 
 let gid = 0;
-export function lineChart({ series, height = 170, yFmt = (v) => fmt(v, 1), lowerIsBetter = false }) {
+export function lineChart({ series, height = 170, yFmt = (v) => fmt(v, 1), lowerIsBetter = false, pick = null, onPick = null }) {
   const pts = series.flatMap((s) => s.points);
   if (pts.length < 2) return h('div', { class: 'chart-empty' }, 'Ajoute au moins deux mesures pour voir la courbe.');
   const W = 340, H = height, pl = 38, pr = 10, pt = 12, pb = 22;
@@ -48,5 +48,8 @@ export function lineChart({ series, height = 170, yFmt = (v) => fmt(v, 1), lower
       kids.push(h('svg:circle', { cx: sx(L.date), cy: sy(L.v), r: 3.5, fill: s.color }));
     }
   });
-  return h('svg:svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img', 'aria-label': 'Graphique d’évolution' }, kids);
+  const S0 = series[0].points;
+  if (S0[pick]) kids.push(h('svg:line', { x1: sx(S0[pick].date), x2: sx(S0[pick].date), y1: pt, y2: H - pb, class: 'chart-pick' }), h('svg:circle', { cx: sx(S0[pick].date), cy: sy(S0[pick].v), r: 5, fill: series[0].color, class: 'chart-dot' }));
+  return h('svg:svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart' + (onPick ? ' tap' : ''), role: 'img', 'aria-label': 'Graphique d’évolution',
+    onclick: onPick ? (e) => { const b = e.currentTarget.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * W; let k = 0; S0.forEach((p, i) => { if (Math.abs(sx(p.date) - x) <= Math.abs(sx(S0[k].date) - x)) k = i; }); onPick(k); } : null }, kids);
 }
