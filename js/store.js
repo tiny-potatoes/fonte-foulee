@@ -1,5 +1,6 @@
 // Stockage local (localStorage) avec chiffrement optionnel AES-GCM 256.
 // Aucune donnée n'est envoyée à un serveur : tout reste sur le téléphone.
+import { mobClean } from './mobil.js';
 import { cleanPerso } from './perso.js';
 import { MUSCLES, EQUIP, GRIPS, WIDTHS, STYLES, LEGACY, MEASURES, COLORS, OLD_COLORS, SPRINT_TYPES, STARTS, FORM_TAGS, ALL_ZONES, RUN_KINDS } from './logic.js';
 import { IDS as FOOD_IDS, QUESTIONS as FOOD_Q } from './nutri.js';
@@ -15,7 +16,7 @@ export const defaultDb = () => ({
   meta: { updatedAt: 0, syncedAt: 0 },
   settings: { rest: 90, aiKey: '', accessCode: '', aiModel: 'claude-sonnet-5-5', askFeel: true, pace: 'standard', prefill: 'prog', tutoDone: false,
     achSeen: null, achLog: [], notifSeenAt: 0, bigTone: 'tacleur', theme: 'auto', bands: [], bigAnim: true, notifAsk: false, lastExport: 0, voice: false },
-  trash: [], meals: [],
+  trash: [], meals: [], mobProgs: [], mobLogs: [], water: [],
 });
 
 export function storageOK() {
@@ -180,6 +181,7 @@ const cleanPresetPrefs = (p) => {
   return r;
 };
 
+const hhmm = (a, n) => { const t = Array.isArray(a) ? [...new Set(a.filter((x) => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)))].sort().slice(0, n) : []; return t.length ? t : null; };
 export function sanitize(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('format');
   const d = defaultDb();
@@ -196,11 +198,24 @@ export function sanitize(o) {
       remind: { on: p.remind?.on !== false, days, time: /^\d{2}:\d{2}$/.test(p.remind?.time) ? p.remind.time : '08:00' },
       bigNotes: str(p.bigNotes, 1500),
       ...(cleanFood(p.food) ? { food: cleanFood(p.food) } : {}),
+      ...(p.mobOff === true ? { mobOff: true } : {}),
+      water: { on: p.water?.on === true, goal: int(p.water?.goal, 500, 6000), times: hhmm(p.water?.times, 4) || ['10:30', '14:30', '18:00'] },
+      mobRemind: { on: p.mobRemind?.on === true, time: hhmm([p.mobRemind?.time], 1)?.[0] || '18:30' },
       weekly: { on: p.weekly?.on !== false, time: /^\d{2}:\d{2}$/.test(p.weekly?.time) ? p.weekly.time : '19:00' },
     };
   }, 20);
   d.active = id(o.active);
   const seen = new Set();
+  const mc = mobClean({ id, date, str, arr });
+  d.mobProgs = arr(o.mobProgs, mc.prog, 60);
+  d.mobLogs = arr(o.mobLogs, mc.log);
+  const wseen = new Set();
+  d.water = arr(o.water, (w) => {
+    const pid = id(w?.pid), dt = date(w?.date), ml = int(w?.ml, 1, 10000);
+    if (!pid || !dt || !ml || wseen.has(pid + dt)) return null;
+    wseen.add(pid + dt);
+    return { pid, date: dt, ml };
+  });
   d.meals = arr(o.meals, (m) => {
     const pid = id(m?.pid), dt = date(m?.date), ok = Array.isArray(m?.ok) ? [...new Set(m.ok.filter((x) => FOOD_IDS.includes(x)))] : [];
     if (!pid || !dt || !ok.length || seen.has(pid + dt)) return null;
@@ -263,7 +278,7 @@ export function sanitize(o) {
   };
   d.sprints = arr(o.sprints, cleanSprint);
   // Corbeille : éléments supprimés gardés 30 jours
-  const CLEAN = { w: cleanWorkout, r: cleanSprint, p: cleanWeight, m: cleanMeasure };
+  const CLEAN = { w: cleanWorkout, r: cleanSprint, p: cleanWeight, m: cleanMeasure, g: mc.prog, l: mc.log };
   const now = Date.now();
   d.trash = arr(o.trash, (t) => {
     const at = num(t?.at, 0, 1e14);

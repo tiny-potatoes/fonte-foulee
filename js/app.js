@@ -13,13 +13,15 @@ import * as G from './game.js';
 import * as V from './voice.js';
 import * as M from './mic.js';
 import * as N from './nutri.js';
+import * as MB from './mobil.js';
+import { mobUI } from './mobui.js';
 import * as P from './push.js';
 
 export const APP_NAME = 'Fonte & Foulée';
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 const root = document.getElementById('app');
 let db = null;
-const ui = { tab: 'home', muscuSub: 'lvl', corpsSub: 'poids', wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
+const ui = { tab: 'home', muscuSub: 'lvl', corpsSub: null, wRange: 90, mKey: 'waist', pbKey: null, coachQ: '', coachBusy: false, coachAnswer: null };
 const TABS = [['home', 'Accueil', 'home'], ['muscu', 'Fonte', 'dumbbell'], ['sprint', 'Foulée', 'shoe'], ['corps', 'Corps', 'scale'], ['coach', 'Le Big', 'big']];
 const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
@@ -35,7 +37,7 @@ function applyTheme() {
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (db) { applyTheme(); render(); } });
 const me = () => db.profiles.find((p) => p.id === db.active) || db.profiles[0];
 // ---------- Corbeille (30 jours) ----------
-const TRASH = { w: ['workouts', 'Séance', 'dumbbell', 'lime'], r: ['sprints', 'Sortie Foulée', 'shoe', 'orange'], p: ['weights', 'Pesée', 'scale', 'blue'], m: ['measures', 'Mensurations', 'ruler', 'blue'] };
+const TRASH = { w: ['workouts', 'Séance', 'dumbbell', 'lime'], r: ['sprints', 'Sortie Foulée', 'shoe', 'orange'], p: ['weights', 'Pesée', 'scale', 'blue'], m: ['measures', 'Mensurations', 'ruler', 'blue'], g: ['mobProgs', 'Programme', 'pulse', 'orange'], l: ['mobLogs', 'Séance de mobilité', 'pulse', 'orange'] };
 function toTrash(t, item) {
   const key = TRASH[t][0];
   db[key] = db[key].filter((x) => x.id !== item.id);
@@ -56,6 +58,8 @@ function trashTitle(e) {
   if (e.t === 'w') return `${it.name || 'Séance'} · ${fmtDate(it.date)}`;
   if (e.t === 'r') return `${it.title || L.RUN_KINDS[L.kindOf(it)]?.label || 'Sortie'} · ${fmtDate(it.date)}`;
   if (e.t === 'p') return `${fmt(it.kg, 1)} kg · ${fmtDate(it.date)}`;
+  if (e.t === 'g') return it.name;
+  if (e.t === 'l') return `Mobilité · ${fmtDate(it.date)}`;
   return `Mensurations · ${fmtDate(it.date)}`;
 }
 function openTrash() {
@@ -108,7 +112,7 @@ const Stat = ({ label, value, unit, sub, tone, onclick, ic }) => h(onclick ? 'bu
   sub ? h('span', { class: 'stat-sub' }, sub) : null);
 const numInput = (value, oninput, extra = {}) => h('input', { class: 'input', inputMode: 'decimal', value: typeof value === 'number' ? String(value).replace('.', ',') : value ?? '', oninput, autocomplete: 'off', ...extra });
 // ---------- Images des exercices (planches js/imgs.js, produites pour l'appli) ----------
-const IMG_ALT = { 'row-machine': 'seatedrow-machine', 'row-poulie': 'seatedrow-poulie', 'row-kb': 'row-haltere', 'tbar-barre': 'tbar-machine', 'latpull-machine': 'latpull-poulie', 'calf-smith': 'calf-machine', 'shrug-smith': 'shrug-barre',
+const IMG_ALT = { 'pistol-pdc': 'mob-pistol', 'hspu-pdc': 'mob-hspu',  'row-machine': 'seatedrow-machine', 'row-poulie': 'seatedrow-poulie', 'row-kb': 'row-haltere', 'tbar-barre': 'tbar-machine', 'latpull-machine': 'latpull-poulie', 'calf-smith': 'calf-machine', 'shrug-smith': 'shrug-barre',
   'shrug-machine': 'shrug-haltere', 'rdl-smith': 'rdl-barre', 'rdl-kb': 'rdl-haltere', 'skull-barre': 'skull-ez', 'preacher-barre': 'preacher-ez', 'curl-machine': 'preacher-machine', 'inclcurl-poulie': 'inclcurl-haltere', 'pullover-machine': 'pullover-poulie',
   'bulgarian-smith': 'bulgarian-barre', 'lunge-smith': 'lunge-barre', 'bulgarian-kb': 'bulgarian-haltere', 'lunge-kb': 'lunge-haltere', 'hipthrust-smith': 'hipthrust-barre', 'hipthrust-machine': 'hipthrust-barre' };
 // Images propres à une prise (main ou accessoire différent)
@@ -317,8 +321,9 @@ function go(tab) {
 }
 function handleSpecialHash() {
   const hsh = location.hash.slice(1);
-  if (hsh !== 'bilan' && hsh !== 'peser') return false;
+  if (!['bilan', 'peser', 'mob', 'eau'].includes(hsh)) return false;
   history.replaceState(null, '', location.pathname + location.search);
+  if (hsh === 'mob' || hsh === 'eau') { ui.tab = 'corps'; ui.corpsSub = hsh === 'mob' ? 'mob' : 'food'; return true; }
   ui.tab = 'home';
   setTimeout(() => (hsh === 'bilan' ? openWeeklyBilan() : openWeigh()), 400);
   return true;
@@ -365,6 +370,7 @@ function Home(p) {
       h('span', {}, h('strong', {}, 'Séance en cours'), h('small', {}, db.activeWorkout.name)), h('span', { class: 'banner-cta' }, 'Reprendre')) : null,
     reminderDue(p) ? h('button', { class: 'banner corps', onclick: openWeigh }, icon('bell'),
       h('span', {}, h('strong', {}, 'Jour de pesée'), h('small', {}, 'Poids + tour de taille, le matin à jeun.')), h('span', { class: 'banner-cta' }, 'Go')) : null,
+    MU().morning().map((m) => MU().MorningCard(m)),
     folderWait ? h('button', { class: 'banner carnet', onclick: () => folderSync(true) }, icon('file'), h('span', {}, h('strong', {}, 'Dossier de l’ordinateur'), h('small', {}, 'Ton navigateur demande ton accord pour écrire dedans.')), h('span', { class: 'banner-cta' }, 'Autoriser')) : null,
     cw ? h('button', { class: 'banner carnet', onclick: () => openCarnet('week') }, icon('file'), h('span', {}, h('strong', {}, 'Ton carnet de la semaine'), h('small', {}, 'Enregistre-le dans Fichiers, iCloud ou ton ordinateur.')), h('span', { class: 'banner-cta' }, 'Voir')) : null,
     h('div', { class: 'quick' },
@@ -2392,37 +2398,42 @@ function openRunEditor(src) {
 // =============================================================== Corps
 function Corps(p) {
   const ws = mine(db.weights).sort(byDate);
-  const last = ws.at(-1);
   const ms = mine(db.measures).sort(byDate);
-  const waist = [...ms].reverse().find((m) => m.waist != null);
-  const a = L.age(p.birth);
-  const b = last && p.height ? L.bmi(last.kg, p.height) : null;
-  const cat = b ? L.bmiCat(b) : null;
-  const rng = p.height ? L.healthyRange(p.height) : null;
-  const bm = last && p.height && a ? L.bmr(p.sex, last.kg, p.height, a) : null;
-  const whtr = waist && p.height ? waist.waist / p.height : null;
-  const pos = b ? Math.min(100, Math.max(0, ((b - 15) / 20) * 100)) : 0;
+  const sub = ui.corpsSub === 'mob' && p.mobOff ? 'poids' : ui.corpsSub || (p.mobOff ? 'poids' : 'mob');
   return [
-    h('div', { class: 'profile-card', style: { '--c': p.color } },
-      h('div', { class: 'pc-avatar' }, p.name.charAt(0).toUpperCase()),
-      h('div', { class: 'pc-main' }, h('h1', {}, p.name), h('p', { class: 'muted' }, [a ? `${a} ans` : null, p.height ? `${p.height} cm` : null, last ? `${fmt(last.kg)} kg` : null].filter(Boolean).join(' · ') || 'Complète ton profil')),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Modifier le profil', onclick: () => openProfileForm(p) }, icon('edit'))),
-    h('div', { class: 'card bmi-card' },
-      h('div', { class: 'bmi-top' }, h('div', {}, h('p', { class: 'label' }, 'IMC'), h('p', { class: 'bmi-val' }, b ? fmt(b) : '–')),
-        cat ? h('span', { class: 'tag ' + cat.tone }, cat.label) : null),
-      h('div', { class: 'bmi-scale' }, h('span', { class: 'z blue', style: { width: '17.5%' } }), h('span', { class: 'z green', style: { width: '32.5%' } }),
-        h('span', { class: 'z yellow', style: { width: '25%' } }), h('span', { class: 'z red', style: { width: '25%' } }),
-        b ? h('span', { class: 'bmi-marker', style: { left: pos + '%' } }) : null),
-      h('div', { class: 'bmi-legend' }, ['15', '18,5', '25', '30', '35'].map((t) => h('span', {}, t))),
-      h('p', { class: 'hint' }, 'L’IMC ne distingue pas muscle et graisse : en muscu, suis surtout ton tour de taille et le ratio taille/hauteur.')),
-    h('div', { class: 'grid2' },
-      Stat({ label: 'Poids de forme', value: rng ? `${fmt(rng[0], 0)}–${fmt(rng[1], 0)}` : '–', unit: 'kg', sub: 'IMC 18,5 – 25', tone: 'blue' }),
-      Stat({ label: 'WHtR (taille/hauteur)', value: whtr ? fmt(whtr, 2) : '–', sub: whtr ? (whtr < 0.5 ? 'Bon (< 0,5)' : 'À surveiller (≥ 0,5)') : 'Mesure ton tour de taille', tone: whtr && whtr >= 0.5 ? 'yellow' : 'blue' }),
-      Stat({ label: 'Métabolisme de base', value: bm ? fmt(bm, 0) : '–', unit: 'kcal', sub: 'Mifflin-St Jeor', tone: 'blue' }),
-      Stat({ label: 'Dépense estimée', value: bm ? fmt(bm * p.activity, 0) : '–', unit: 'kcal/j', sub: 'Selon ton activité', tone: 'blue' })),
-    Seg([['poids', 'Poids'], ['mens', 'Mesures'], ['food', 'Assiette'], ['rappels', 'Rappels']], ui.corpsSub, (v) => { ui.corpsSub = v; render(); }),
-    ui.corpsSub === 'poids' ? WeightPanel(ws) : ui.corpsSub === 'mens' ? MeasurePanel(ms, p) : ui.corpsSub === 'food' ? FoodPanel(p) : ReminderPanel(p),
+    Seg([...(p.mobOff ? [] : [['mob', 'Mobilité']]), ['poids', 'Poids'], ['mens', 'Mesures'], ['food', 'Assiette']], sub, (v) => { ui.corpsSub = v; render(); }),
+    sub === 'mob' ? MU().Panel() : sub === 'poids' ? WeightPanel(ws, p) : sub === 'mens' ? MeasurePanel(ms, p) : FoodPanel(p),
   ];
+}
+let mobInst = null;
+const MU = () => mobInst || (mobInst = mobUI({ db: () => db, me, save, render, openSheet, closeSheet, Section, Empty, Field, Btn, Seg, Chips, Row, numInput, confirmSheet, toTrash, pencil, cssVar, beep,
+  paint: (el, i, big) => paintExo(el, i, big, P3.persoOf(me())),
+  wakeAudio: () => { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume?.(); } catch { audio = null; } },
+  isLeg: (exId) => ['Jambes', 'Mollets', 'Fessiers', 'Ischios', 'Quadriceps'].includes(L.getEx(db, exId).muscle), isSprint: (s) => L.kindOf(s) === 'sprint' }));
+// IMC, poids de forme, métabolisme : une ligne, on touche pour tout voir
+function bodyStats(p) {
+  const last = mine(db.weights).sort(byDate).at(-1), waist = [...mine(db.measures).sort(byDate)].reverse().find((m) => m.waist != null), a = L.age(p.birth);
+  const b = last && p.height ? L.bmi(last.kg, p.height) : null, bm = last && p.height && a ? L.bmr(p.sex, last.kg, p.height, a) : null;
+  return { b, cat: b ? L.bmiCat(b) : null, rng: p.height ? L.healthyRange(p.height) : null, bm, whtr: waist && p.height ? waist.waist / p.height : null };
+}
+function openBodyStats(p) {
+  openSheet('Mes chiffres', (sh) => {
+    const { b, cat, rng, bm, whtr } = bodyStats(p), pos = b ? Math.min(100, Math.max(0, ((b - 15) / 20) * 100)) : 0;
+    return [
+      h('div', { class: 'card bmi-card' },
+        h('div', { class: 'bmi-top' }, h('div', {}, h('p', { class: 'label' }, 'IMC'), h('p', { class: 'bmi-val' }, b ? fmt(b) : '–')), cat ? h('span', { class: 'tag ' + cat.tone }, cat.label) : null),
+        h('div', { class: 'bmi-scale' }, h('span', { class: 'z blue', style: { width: '17.5%' } }), h('span', { class: 'z green', style: { width: '32.5%' } }),
+          h('span', { class: 'z yellow', style: { width: '25%' } }), h('span', { class: 'z red', style: { width: '25%' } }), b ? h('span', { class: 'bmi-marker', style: { left: pos + '%' } }) : null),
+        h('div', { class: 'bmi-legend' }, ['15', '18,5', '25', '30', '35'].map((t) => h('span', {}, t))),
+        h('p', { class: 'hint' }, 'L’IMC ne distingue pas muscle et graisse : en muscu, suis surtout ton tour de taille et le ratio taille/hauteur.')),
+      h('div', { class: 'grid2' },
+        Stat({ label: 'Poids de forme', value: rng ? `${fmt(rng[0], 0)}–${fmt(rng[1], 0)}` : '–', unit: 'kg', sub: 'IMC 18,5 – 25', tone: 'blue' }),
+        Stat({ label: 'Taille / hauteur', value: whtr ? fmt(whtr, 2) : '–', sub: whtr ? (whtr < 0.5 ? 'Bon (< 0,5)' : 'À surveiller (≥ 0,5)') : 'Mesure ton tour de taille', tone: whtr && whtr >= 0.5 ? 'yellow' : 'blue' }),
+        Stat({ label: 'Métabolisme de base', value: bm ? fmt(bm, 0) : '–', unit: 'kcal', sub: 'Mifflin-St Jeor', tone: 'blue' }),
+        Stat({ label: 'Dépense estimée', value: bm ? fmt(bm * p.activity, 0) : '–', unit: 'kcal/j', sub: 'Selon ton activité', tone: 'blue' })),
+      Btn('Modifier mon profil', () => { closeSheet(sh); openProfileForm(p); }, 'ghost wide', 'edit'),
+    ];
+  });
 }
 // ---------- Alimentation : des principes, pas un compteur ----------
 function FoodPanel(p) {
@@ -2437,6 +2448,7 @@ function FoodPanel(p) {
   return [
     h('div', { class: 'food-days' }, Array.from({ length: 7 }, (_, i) => addDays(today, i - 6)).map((x) => h('button', { class: 'food-day' + (x === d ? ' on' : ''), type: 'button', 'aria-pressed': String(x === d), 'aria-label': fmtDateLong(x),
       onclick: () => { ui.foodDay = x; render(); } }, h('small', {}, DAY[isoToDate(x).getDay()]), h('strong', {}, String(isoToDate(x).getDate())), h('i', { class: N.day(db, p.id, x) ? 'has' : '' })))),
+    WaterCard(p, d),
     h('div', { class: 'food-list' }, N.DAILY.map(([id, t, sub]) => Check(id, t, sub))),
     h('p', { class: 'label' }, `Dans la semaine · mangé ${d === today ? 'aujourd’hui' : 'ce jour-là'} ?`),
     h('div', { class: 'food-list' }, N.WEEKLY.map(([id, t, , sub]) => Check(id, t, sub))),
@@ -2449,6 +2461,25 @@ function FoodPanel(p) {
     FoodWatch(p),
     h('p', { class: 'hint' }, 'Repères : Manger Bouger (Santé publique France) et Anses. Information générale, pas un avis médical. Si l’alimentation te préoccupe ou te stresse, parles-en à un médecin ou à un diététicien.'),
   ];
+}
+function WaterCard(p, d) {
+  const goal = MB.waterGoal(p), ml = MB.waterDay(db, p.id, d), add = (n) => () => { MB.addWater(db, p.id, d, n); navigator.vibrate?.(8); save(); render(); };
+  const L1 = (x) => `${fmt(x / 1000, 2)} L`;
+  return h('div', { class: 'card tight water' },
+    h('div', { class: 'wc-top' }, h('div', {}, h('p', { class: 'muted small' }, 'Eau et boissons'), h('p', { class: 'water-val' }, L1(ml), h('small', {}, ` / ${L1(goal)}`))),
+      h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Objectif et rappels', onclick: () => openWater(p) }, icon('sliders', 17))),
+    h('div', { class: 'water-bar', role: 'progressbar', 'aria-valuenow': String(ml), 'aria-valuemax': String(goal), 'aria-label': 'Eau bue' }, h('span', { style: { width: `${Math.min(100, (100 * ml) / goal)}%` } })),
+    h('div', { class: 'water-btns' }, Btn('Verre 25 cl', add(250), 'ghost small', 'plus'), Btn('Gourde 50 cl', add(500), 'ghost small', 'plus'), ml ? Btn('−25 cl', add(-250), 'ghost small') : null));
+}
+function openWater(p) {
+  const f = { g: MB.waterGoal(p) / 1000 };
+  openSheet('Eau', (sh) => [
+    Field('Objectif par jour (litres)', numInput(f.g, (e) => { f.g = parseNum(e.target.value); })),
+    h('p', { class: 'hint' }, 'Repère de l’EFSA (autorité européenne) : environ 2 L de boissons par jour pour un homme, 1,6 L pour une femme. Bois plus s’il fait chaud ou si tu t’entraînes. En cas de maladie du cœur ou des reins, suis ton médecin.'),
+    Btn('Enregistrer', () => { const g = Math.round(f.g * 1000); if (!(g >= 500 && g <= 6000)) return toast('Entre 0,5 et 6 litres'); p.water.goal = g; save(); render(); toast('Objectif enregistré'); }, 'primary wide', 'check'),
+    WaterRemind(p, () => { render(); sh.refresh(); }),
+    h('p', { class: 'hint' }, db.settings.push ? 'Notifications actives.' : 'Pour les recevoir, active les notifications dans Réglages → Notifications.'),
+  ]);
 }
 function FoodWatch(p) {
   const list = N.answered(p.food) ? N.watch(p.food, p.sex, new Date().getMonth() + 1) : null;
@@ -2473,27 +2504,38 @@ const condTxt = (w) => {
   if (w.fasted !== false && w.toilet !== false) return 'à jeun ✓';
   return [w.fasted === false ? 'après repas' : null, w.toilet === false ? 'avant toilettes' : null].filter(Boolean).join(' · ');
 };
-function WeightPanel(ws) {
-  const today = todayISO();
-  const inRange = ws.filter((w) => !ui.wRange || daysBetween(w.date, today) <= ui.wRange);
-  const pts = inRange.map((w) => ({ date: w.date, v: w.kg }));
-  const sl = L.slopePerWeek(pts);
+function WeightPanel(ws, p) {
+  const today = todayISO(), last = ws.at(-1);
+  const pts = ws.filter((w) => !ui.wRange || daysBetween(w.date, today) <= ui.wRange).map((w) => ({ date: w.date, v: w.kg }));
+  const sl = L.slopePerWeek(ws.filter((w) => daysBetween(w.date, today) <= 90).map((w) => ({ date: w.date, v: w.kg })));
+  const { b, whtr, bm } = bodyStats(p), r = p.remind;
+  const line = [b ? `IMC ${fmt(b)}` : null, whtr ? `taille/hauteur ${fmt(whtr, 2)}` : null, bm ? `${fmt(bm * p.activity, 0)} kcal/j` : null].filter(Boolean).join(' · ');
+  const days = DAY_ORDER.filter((d) => r.days.includes(d)).map((d) => ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][d]).join(', ');
   return [
-    Btn('Ajouter une pesée', openWeigh, 'primary wide blue', 'plus'),
-    h('div', { class: 'card tight' },
-      h('div', { class: 'chart-head' }, h('p', { class: 'label' }, 'Évolution'),
-        Chips([[30, '30 j'], [90, '90 j'], [365, '1 an'], [0, 'Tout']], ui.wRange, (v) => { ui.wRange = v; render(); }, 'mini')),
-      lineChart({ series: [{ points: pts, color: cssVar('--blue'), thin: true, dots: true }, { points: L.movingAvg(pts), color: cssVar('--blue'), area: true }] }),
-      sl != null ? h('p', { class: 'hint' }, `Tendance : ${fmtSigned(sl, 2)} kg/semaine (moyenne lissée sur 7 jours en trait plein).`) : null),
-    ws.length ? Section('Pesées', null, h('div', { class: 'list compact' }, [...ws].reverse().slice(0, 30).map((w, i, arr) => {
-      const prev = arr[i + 1];
-      const c = condTxt(w);
+    h('div', { class: 'card weight-card' },
+      h('div', { class: 'wc-top' }, h('div', {}, h('p', { class: 'muted small' }, last ? `Dernière pesée · ${relDay(last.date).toLowerCase()}` : 'Aucune pesée'), h('p', { class: 'wc-val' }, last ? fmt(last.kg) : '–', h('small', {}, ' kg'))),
+        sl != null ? h('span', { class: 'tag' }, `${fmtSigned(sl * 4.345, 1)} kg / mois`) : null),
+      pts.length > 1 ? lineChart({ height: 150, series: [{ points: pts, color: cssVar('--blue'), thin: true, dots: true }, { points: L.movingAvg(pts), color: cssVar('--blue'), area: true }] }) : h('p', { class: 'hint' }, 'La courbe apparaît à la deuxième pesée.'),
+      ws.length > 1 ? Chips([[30, '30 j'], [90, '90 j'], [365, '1 an'], [0, 'Tout']], ui.wRange, (v) => { ui.wRange = v; render(); }, 'mini') : null),
+    Btn('Me peser', openWeigh, 'primary wide', 'plus'),
+    h('div', { class: 'list' },
+      Row({ ic: 'user', title: 'Mes chiffres', sub: line || 'IMC, poids de forme, dépense', onclick: () => openBodyStats(p) }),
+      Row({ ic: 'bell', title: 'Rappels de pesée', sub: r.on && r.days.length ? `${days} à ${r.time}` : 'Désactivés', onclick: () => openReminders() }),
+      ws.length ? Row({ ic: 'calendar', title: 'Historique', sub: `${ws.length} pesée${ws.length > 1 ? 's' : ''}`, onclick: openWeights }) : null),
+  ];
+}
+const openReminders = () => openSheet('Rappels', (sh) => ReminderPanel(me(), () => { render(); sh.refresh(); }));
+function openWeights() {
+  openSheet('Pesées', (sh) => {
+    const ws = mine(db.weights).sort(byDate);
+    return [ws.length ? h('div', { class: 'list compact' }, [...ws].reverse().slice(0, 120).map((w, i, arr) => {
+      const prev = arr[i + 1], c = condTxt(w);
       return h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(w.date)),
         h('span', {}, h('strong', {}, `${fmt(w.kg)} kg`), c ? h('small', { class: 'cond' + (c.includes('✓') ? '' : ' off') }, c) : null),
         h('span', { class: 'delta ' + (prev ? (w.kg > prev.kg ? 'up' : 'down') : '') }, prev ? fmtSigned(w.kg - prev.kg) : ''),
-        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Supprimer la pesée', onclick: () => { toTrash('p', w); render(); } }, icon('trash', 16)));
-    }))) : null,
-  ];
+        h('button', { class: 'icon-btn sm', type: 'button', 'aria-label': 'Supprimer la pesée', onclick: () => { toTrash('p', w); render(); sh.refresh(); } }, icon('trash', 16)));
+    })) : Empty('scale', 'Aucune pesée.')];
+  }, { full: true });
 }
 function addWeight(date, kg, cond = {}) {
   if (kg == null || kg < 20 || kg > 400) { toast('Poids invalide'); return false; }
@@ -2580,7 +2622,7 @@ function MeasurePanel(ms, p) {
   const v = ms.filter((m) => m[k] != null);
   const lastAny = ms.at(-1);
   return [
-    h('div', { class: 'row2' }, Btn('Ajouter', openMeasureForm, 'primary blue', 'plus'), Btn('Comment mesurer ?', () => openMeasureGuide(k), 'ghost', 'ruler')),
+    h('div', { class: 'row2' }, Btn('Ajouter', openMeasureForm, 'primary blue', 'plus'), Btn('Aide', () => openMeasureGuide(k), 'ghost', 'ruler')),
     IndicesCard(p, ms),
     Chips(L.MEASURES, k, (x) => { ui.mKey = x; render(); }, 'scroll'),
     h('div', { class: 'card tight' }, h('p', { class: 'label' }, `${lab} (cm)`),
@@ -2592,7 +2634,7 @@ function MeasurePanel(ms, p) {
       return h('button', { class: 'measure' + (key === k ? ' on' : ''), type: 'button', onclick: () => { ui.mKey = key; render(); } },
         h('span', { class: 'muted small' }, l), h('strong', {}, fmt(cur), h('small', {}, ' cm')),
         vals.length > 1 ? h('span', { class: 'small delta ' + (cur > first ? 'up' : cur < first ? 'down' : '') }, `${fmtSigned(cur - first)} depuis le ${fmtDate(vals[0].date)}`) : null);
-    })) : Empty('ruler', 'Aucune mensuration. Touche « Comment mesurer ? » pour bien commencer.'),
+    })) : Empty('ruler', 'Aucune mensuration. Touche « Aide » pour bien commencer.'),
     ms.length ? Section('Relevés', null, h('div', { class: 'list compact' }, [...ms].reverse().slice(0, 20).map((m) =>
       h('div', { class: 'hist-row' }, h('span', { class: 'muted' }, fmtDate(m.date)),
         h('span', { class: 'small' }, L.MEASURES.filter(([kk]) => m[kk] != null).map(([kk, ll]) => `${ll.split(' ').at(-1)} ${fmt(m[kk])}`).join(' · ')),
@@ -2632,18 +2674,28 @@ function openMeasureForm() {
     }, 'primary wide blue', 'check'),
   ], { full: true });
 }
-function ReminderPanel(p) {
+const SwitchBtn = (label, on, onclick) => h('button', { class: 'switch' + (on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(on), 'aria-label': label, onclick }, h('span', {}));
+const WaterRemind = (p, re) => h('div', { class: 'card' }, h('div', { class: 'toggle-row' }, h('div', {}, h('h3', {}, 'Eau'), h('p', { class: 'muted small' }, p.water.on ? `Rappel à ${p.water.times.join(', ')}` : 'Quelques rappels par jour, pas plus de 4')),
+  SwitchBtn('Rappels d’eau', p.water.on, () => { p.water.on = !p.water.on; save(); re(); pushResync(); })),
+p.water.on ? h('div', { class: 'water-times' }, p.water.times.map((t, i) => h('input', { class: 'input', type: 'time', value: t, 'aria-label': `Heure du rappel ${i + 1}`, onchange: (e) => { const T = [...p.water.times]; if (/^\d{2}:\d{2}$/.test(e.target.value)) T[i] = e.target.value; else T.splice(i, 1); if (T.length) { p.water.times = [...new Set(T)].sort(); save(); } re(); pushResync(); } })),
+  p.water.times.length < 4 ? Btn('Heure', () => { const n = ['12:00', '16:00', '20:00', '09:00', '21:00'].find((x) => !p.water.times.includes(x)); p.water.times = [...p.water.times, n].sort(); save(); re(); pushResync(); }, 'ghost small', 'plus') : null,
+  p.water.times.length > 1 ? Btn('Retirer la dernière', () => { p.water.times = p.water.times.slice(0, -1); save(); re(); pushResync(); }, 'ghost small') : null) : null);
+function ReminderPanel(p, re) {
   const r = p.remind;
   const nextDay = (() => { for (let i = 0; i < 8; i++) { const d = addDays(todayISO(), i); if (r.days.includes(new Date(d + 'T12:00').getDay())) return d; } return null; })();
   return [
     h('div', { class: 'card' },
       h('div', { class: 'toggle-row' }, h('div', {}, h('h3', {}, 'Pesée + tour de taille'), h('p', { class: 'muted small' }, r.on && nextDay ? `Prochain : ${relDay(nextDay)} à ${r.time}` : 'Désactivé')),
-        h('button', { class: 'switch' + (r.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': 'Activer les rappels', onclick: () => { r.on = !r.on; save(); render(); pushResync(); } }, h('span', {}))),
+        h('button', { class: 'switch' + (r.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': 'Activer les rappels', onclick: () => { r.on = !r.on; save(); re(); pushResync(); } }, h('span', {}))),
       h('p', { class: 'label mt' }, 'Jours'),
       h('div', { class: 'days' }, DAY_ORDER.map((d) => h('button', { class: 'day' + (r.days.includes(d) ? ' on' : ''), type: 'button', 'aria-pressed': String(r.days.includes(d)),
-        onclick: () => { r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d]; save(); render(); pushResync(); } }, DAYS[d]))),
-      Field('Heure', h('input', { class: 'input', type: 'time', value: r.time, onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { r.time = e.target.value; save(); render(); pushResync(); } } })),
+        onclick: () => { r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d]; save(); re(); pushResync(); } }, DAYS[d]))),
+      Field('Heure', h('input', { class: 'input', type: 'time', value: r.time, onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { r.time = e.target.value; save(); re(); pushResync(); } } })),
       h('p', { class: 'hint' }, db.settings.push ? 'Notifications actives : tu seras prévenu à ces jours et à cette heure, même appli fermée.' : 'Pour être prévenu même appli fermée, active les notifications dans Réglages → Notifications.')),
+    p.mobOff ? null : h('div', { class: 'card' }, h('div', { class: 'toggle-row' }, h('div', {}, h('h3', {}, 'Mobilité'), h('p', { class: 'muted small' }, 'Tous les jours, un message court et discret')),
+      SwitchBtn('Rappel de mobilité', p.mobRemind.on, () => { p.mobRemind.on = !p.mobRemind.on; save(); re(); pushResync(); })),
+    p.mobRemind.on ? Field('Heure', h('input', { class: 'input', type: 'time', value: p.mobRemind.time, onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { p.mobRemind.time = e.target.value; save(); re(); pushResync(); } } })) : null),
+    WaterRemind(p, re),
   ];
 }
 
@@ -2832,7 +2884,7 @@ function validProfile(f) {
 }
 function newProfileDraft() { return { name: '', sex: 'M', birth: null, height: null, kg: null, activity: 1.55, color: L.COLORS[db.profiles.length % L.COLORS.length] }; }
 function createProfile(f) {
-  const p = { id: uid(), name: f.name.trim().slice(0, 30), sex: f.sex, birth: f.birth, height: f.height, activity: f.activity, color: f.color, av: P3.persoOf(f), remind: { on: true, days: [1, 3, 5], time: '08:00' } };
+  const p = { id: uid(), name: f.name.trim().slice(0, 30), sex: f.sex, birth: f.birth, height: f.height, activity: f.activity, color: f.color, av: P3.persoOf(f), remind: { on: true, days: [1, 3, 5], time: '08:00' }, water: { on: false, goal: null, times: ['10:30', '14:30', '18:00'] }, mobRemind: { on: false, time: '18:30' } };
   db.profiles.push(p); db.active = p.id;
   if (f.kg != null) db.weights.push({ id: uid(), pid: p.id, date: todayISO(), kg: f.kg });
   if (f.pace) db.settings.pace = f.pace;
@@ -2935,6 +2987,8 @@ function openSettings() {
       h('div', { class: 'toggle-row card tight' }, h('div', {}, h('h3', {}, 'Animations du Big'), h('p', { class: 'muted small' }, 'Il fête la fin de séance (coupées si « réduire les animations » est activé sur le téléphone)')),
         h('button', { class: 'switch' + (db.settings.bigAnim ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(db.settings.bigAnim), 'aria-label': 'Animations du Big',
           onclick: () => { db.settings.bigAnim = !db.settings.bigAnim; save(); sh.refresh(); } }, h('span', {}))),
+      h('div', { class: 'toggle-row sub' }, h('div', {}, h('strong', {}, 'Onglet Mobilité'), h('p', { class: 'muted small' }, 'Dans Corps. Le masquer n’efface rien.')),
+        SwitchBtn('Onglet Mobilité', !me().mobOff, () => { const q = me(); if (q.mobOff) delete q.mobOff; else q.mobOff = true; save(); render(); pushResync(); sh.refresh(); })),
       VoiceCard(sh),
       BandsCard(sh)),
     Section('Sécurité', null,
@@ -2990,7 +3044,8 @@ function SyncCard(sh) {
 }
 // ---------- Notifications ----------
 const pushSchedule = (p) => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris',
-  weekly: { on: p.weekly.on, time: p.weekly.time }, weigh: { on: p.remind.on, days: p.remind.days, time: p.remind.time } });
+  weekly: { on: p.weekly.on, time: p.weekly.time }, weigh: { on: p.remind.on, days: p.remind.days, time: p.remind.time },
+  water: { on: p.water.on, times: p.water.times }, mob: { on: p.mobRemind.on && !p.mobOff, time: p.mobRemind.time } });
 let pushTimer = 0;
 function pushResync() {
   if (!db.settings.push || !Y.syncAvailable(db)) return;
@@ -3074,7 +3129,7 @@ function openNotifOnboarding() {
     const dayTxt = DAY_ORDER.filter((d) => p.remind.days.includes(d)).map((d) => ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][d]).join(', ');
     return [
       h('div', { class: 'tuto' }, h('div', { class: 'tuto-ic' }, icon('bell', 34)), h('h2', {}, 'Ne rate rien'),
-        h('p', {}, `Rappel pesée + tour de taille (${dayTxt} à ${p.remind.time}) et ton bilan du dimanche soir. Modifiable à tout moment dans Corps → Rappels et Réglages.`)),
+        h('p', {}, `Rappel pesée + tour de taille (${dayTxt} à ${p.remind.time}) et ton bilan du dimanche soir. Modifiable à tout moment dans Corps → Poids → Rappels et Réglages.`)),
       needInstall ? [
         h('div', { class: 'card tight' }, h('h3', {}, 'D’abord : installe l’appli'),
           h('p', { class: 'muted small' }, 'Sur iPhone, les notifications ne marchent que depuis l’icône de l’écran d’accueil : Safari → Partager → « Sur l’écran d’accueil ». Ouvre ensuite Fonte depuis son icône : on te reproposera d’activer les rappels.')),
@@ -3117,7 +3172,7 @@ function NotifCard(sh) {
         h('input', { class: 'input xs time', type: 'time', value: p.weekly.time, 'aria-label': 'Heure du bilan', onchange: (e) => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { p.weekly.time = e.target.value; save(); pushResync(); } } }),
         h('button', { class: 'switch' + (p.weekly.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(p.weekly.on), 'aria-label': 'Bilan du dimanche',
           onclick: () => { p.weekly.on = !p.weekly.on; save(); pushResync(); sh.refresh(); } }, h('span', {}))),
-      h('div', { class: 'toggle-row sub' }, h('div', {}, h('strong', {}, 'Pesée + tour de taille'), h('p', { class: 'muted small' }, p.remind.on ? `${dayTxt} à ${p.remind.time} · à régler dans Corps → Rappels` : 'Désactivé')),
+      h('div', { class: 'toggle-row sub' }, h('div', {}, h('strong', {}, 'Pesée + tour de taille'), h('p', { class: 'muted small' }, p.remind.on ? `${dayTxt} à ${p.remind.time} · à régler dans Corps → Poids → Rappels` : 'Désactivé')),
         h('button', { class: 'switch' + (p.remind.on ? ' on' : ''), type: 'button', role: 'switch', 'aria-checked': String(p.remind.on), 'aria-label': 'Rappels de pesée',
           onclick: () => { p.remind.on = !p.remind.on; save(); pushResync(); sh.refresh(); } }, h('span', {}))),
       Btn('Envoyer une notification de test', async () => { try { await P.test(db.settings.accessCode); toast('Envoyée : elle arrive dans quelques secondes'); } catch (e) { toast(e.message); } }, 'ghost wide small', 'bell'),
@@ -3173,7 +3228,8 @@ async function deleteProfile(p, sh) {
   if (!(await confirmSheet(`Supprimer le profil de ${p.name} et toutes ses données ?`, 'Supprimer', true))) return;
   const keep = (x) => x.pid !== p.id;
   db.profiles = db.profiles.filter((x) => x.id !== p.id);
-  ['weights', 'measures', 'workouts', 'sprints', 'coachLog'].forEach((k) => { db[k] = db[k].filter(keep); });
+  ['weights', 'measures', 'workouts', 'sprints', 'coachLog', 'meals', 'mobProgs', 'mobLogs', 'water', 'debriefs', 'bigPlans', 'calib'].forEach((k) => { db[k] = db[k].filter(keep); });
+  db.trash = (db.trash || []).filter((t) => t.item.pid !== p.id);
   if (db.activeWorkout?.pid === p.id) db.activeWorkout = null;
   db.active = db.profiles[0]?.id || null;
   save(); sh.refresh(); render();

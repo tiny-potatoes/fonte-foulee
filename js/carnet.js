@@ -1,5 +1,6 @@
 // Carnet en texte clair (.md), sans perte et relisible par l'appli.
 // Une ligne par exo : « - Tirage vertical [poulie, pronation, prise large] : É 40×12 | 75×8 r2 | 75×7 r0 »
+import { withoutPrivate } from './mobil.js';
 import { uid } from './util.js';
 import * as X from './exercises.js';
 import * as L from './logic.js';
@@ -177,7 +178,7 @@ export async function writeFolder(d, db, slug) {
     const months = new Set([db.workouts, db.sprints, db.weights, db.measures, db.meals || []].flat().filter((x) => x.pid === p.id).map((x) => x.date.slice(0, 7)));
     for (const m of months) files[`carnet-${slug(p.name)}-${m}.md`] = buildCarnet(db, p.id, `${m}-01`, `${m}-31`, `mois ${m.slice(5)}/${m.slice(0, 4)}`);
   }
-  const copy = JSON.parse(JSON.stringify(db));
+  const copy = JSON.parse(JSON.stringify(withoutPrivate(db))); // sans les programmes gardés privés
   copy.settings.aiKey = ''; copy.settings.accessCode = '';
   files['sauvegarde-fonte-foulee.json'] = JSON.stringify(copy, null, 1);
   let k = 0;

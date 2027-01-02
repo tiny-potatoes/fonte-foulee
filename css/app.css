@@ -878,3 +878,22 @@ pre.carnet { max-height: 46vh; overflow: auto; white-space: pre-wrap; overflow-w
 .cmp-leg { display: grid; gap: 6px; } .cmp-leg p { display: flex; align-items: center; gap: 8px; font-size: 14px; } .cmp-leg span:first-of-type { flex: 1; } .cmp-leg i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .card.unusual { display: grid; gap: 10px; background: color-mix(in srgb, var(--warn) 12%, var(--surface)); } .unusual p { display: flex; gap: 8px; font-size: 14px; } .unusual .ic { flex: none; margin-top: 1px; color: var(--warn); } .unusual .chip-btn { justify-self: start; }
 .view:not([data-tab='home']) { padding-top: 10px; } .view .start-row { padding-top: 0; }
+
+/* v2.5 : Corps, eau, mobilité */
+.wc-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.wc-val { font-size: 40px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.1; } .wc-val small, .water-val small { font-size: 17px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+.water { display: grid; gap: 12px; } .water-val { font-size: 25px; font-weight: 700; letter-spacing: -0.02em; } .water-bar { height: 9px; border-radius: 9px; background: color-mix(in srgb, var(--muted) 22%, transparent); overflow: hidden; }
+.water-bar span { display: block; height: 100%; border-radius: 9px; background: var(--blue); transition: width 0.25s; } .water-btns, .water-times { display: flex; flex-wrap: wrap; gap: 8px; } .water-times .input { width: 118px; }
+.mob-ring { flex: none; } .mob-ring .rg-bg, .mob-ring .rg-fg { fill: none; stroke-width: 6; } .mob-ring .rg-bg { stroke: color-mix(in srgb, var(--muted) 24%, transparent); } .mob-ring .rg-fg { stroke-linecap: round; } .mob-ring text { fill: currentColor; font-size: 13.5px; font-weight: 700; }
+.mob-today, .mob-morning { display: grid; gap: 14px; } .mob-morning { gap: 8px; } .mob-pick { display: grid; gap: 8px; } .mob-ok { display: flex; align-items: center; gap: 12px; } .mob-ok > .ic { color: var(--green); flex: none; }
+.pain { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; } .pn { min-height: 42px; border-radius: 10px; background: color-mix(in srgb, var(--muted) 20%, transparent); color: inherit; font-weight: 650; padding: 0; } .pn.on { background: var(--lime); color: #fff; }
+.mob-phase { border-bottom: 0.5px solid var(--line, rgba(128, 128, 128, 0.25)); } .mob-phase:last-child { border: 0; } .mob-phase summary { display: flex; align-items: center; gap: 12px; padding: 13px 16px; cursor: pointer; list-style: none; } .mob-phase summary::-webkit-details-marker { display: none; }
+.mob-n { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex: none; font-weight: 700; background: color-mix(in srgb, var(--muted) 20%, transparent); } .mob-phase.cur .mob-n { background: var(--lime); color: #fff; } .mob-phase.done .mob-n { background: color-mix(in srgb, var(--green) 24%, transparent); color: var(--green); }
+.mob-phase .row-title, .mob-phase .row-sub { white-space: normal; } .mob-items, .mob-act { display: grid; gap: 10px; padding: 0 16px 14px; } .mob-phase > .btn { margin: 0 16px 14px; width: calc(100% - 32px); }
+.mob-it { display: flex; align-items: center; gap: 12px; } .mob-it > div { min-width: 0; } .mob-it.edit { gap: 6px; } .mob-ib { flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left; color: inherit; font: inherit; padding: 6px; }
+.mob-ed { display: grid; gap: 10px; } .mob-edh { display: flex; gap: 8px; align-items: center; } .mob-edh .input { flex: 1; font-weight: 650; }
+.mob-row .row-title, .mob-row .row-sub { white-space: normal; } .cmp-leg i.c-orange { background: var(--orange); } .cmp-leg i.c-blue { background: var(--blue); }
+.mob-h { font-size: 23px; letter-spacing: -0.02em; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; } .mob-cue { font-size: 16px; line-height: 1.4; } .exo-img.big.none { min-height: 170px; display: grid; place-items: center; }
+.mob-clock { position: relative; display: grid; place-items: center; padding: 14px 0; } .mob-clock > div { position: absolute; display: grid; justify-items: center; } .mob-t { font-size: 46px; font-weight: 750; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; } .mob-tl { color: var(--muted); }
+.mob-fin { display: grid; justify-items: center; gap: 8px; padding: 26px 0; } .mob-fin .ic { color: var(--green); }
+.mob-img { max-width: 250px; width: 100%; margin: 0 auto; } .row .mob-ring { color: var(--text); opacity: 1; }

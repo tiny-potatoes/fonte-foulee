@@ -29,7 +29,7 @@ Chacun installe l'appli sur son propre téléphone ; les données de chacun rest
 | **Accueil** | Raccourcis **Fonte**, **Foulée**, **Me peser**, **Mensurations** ; bilan du Big ; **stats depuis le début** (poids soulevé, temps d'entraînement, calories, km, séries) ; activité récente |
 | **Fonte** (muscu) | Séance : exo, kg, reps, ✓ par série, puis ton **ressenti**. Colonne « Préc. » (dernière séance), supersets, objectif du jour (surcharge progressive), forme du jour. Onglets Historique · Semaine · Niveau (polygone D → S) · Exos |
 | **Foulée** | Carnet de sorties : **course à pied, endurance** (distance, durée → allure, D+, FC) ou **fractionné, sprint** (blocs distance × répétitions + chronos). Records : plus longue sortie, meilleure allure, meilleurs chronos par distance |
-| **Corps** | Profil, **IMC**, poids de forme, métabolisme. **Poids** (à jeun ? toilettes ?), **Mensurations** avec **tuto animé** et indices WHtR / RTH / Adonis, **Rappels** |
+| **Corps** | **Mobilité** (programmes, séance guidée, douleur), **Poids** (tendance, IMC et métabolisme dans « Mes chiffres », rappels), **Mesures** avec tuto animé et indices WHtR / RTH / Adonis, **Assiette** (principes et eau) |
 | **Le Big** | Ton coach IA (gorille tacleur et strict, ou bienveillant au choix) |
 
 **Apparence** : design épuré façon iOS, **clair / sombre / auto** (Réglages → Apparence).
@@ -155,8 +155,36 @@ Après chaque série validée, l'appli te demande comment tu te sens : **Facile*
 ### Assiette (alimentation)
 **Corps → Assiette** : 6 principes à cocher par jour, plus poisson et légumes secs sur la semaine. Aucune calorie, aucun XP ; un jour vide ne compte pas contre toi. **Ton profil de départ** (7 questions) indique les nutriments à surveiller. Repères : Manger Bouger et Anses. Pas un avis médical.
 
+### Mobilité
+**Corps → Mobilité** : ce qui aide le reste, rangé en trois groupes, **Soigner**, **Débloquer** et **S'assouplir**.
+
+- **Ajouter un programme** : quatre modèles (chevilles, hanches, pistol squat, handstand push-up), un texte à coller, ou à la main.
+- **Séance guidée** : minuteur, repos, côté gauche ou droit. L'écran reste allumé si le téléphone le permet. Fermer au milieu garde ce qui est fait.
+- **Douleur** (si tu fixes une limite) : notée de 0 à 10 après chaque exo, puis le lendemain matin sur l'accueil. L'appli prévient si tu dépasses ta limite.
+- **Étapes** : un critère à réussir deux jours différents, ou l'accord d'un soignant quand l'étape le demande.
+- **Privé** : un programme appartient à un seul profil. Le Big et le dossier de l'ordinateur ne le voient que si tu l'autorises, et il n'est jamais dans le carnet .md.
+
+Format du texte à coller (un exo par ligne) :
+
+```
+Programme : Épaule
+Type : Soigner
+Douleur max : 3/10
+Séances par semaine : 3
+Phase 1 : Tenir
+- Gainage latéral : 3 x 30 s, par côté
+Phase 2 : Bouger (avec l'accord du kiné)
+Critère : 3 x 10 sans gêne
+- Pompes piquées : 3 x 8, 2 fois par semaine
+```
+
+Information générale, pas un avis médical : en cas de douleur qui dure, vois un médecin ou un kiné.
+
+### Eau
+**Corps → Assiette** : un verre ou une gourde en une touche. Objectif de départ : 2 L de boissons par jour (homme) ou 1,6 L (femme), d'après l'EFSA, réglable. Jusqu'à 4 rappels par jour, avec le relais **v1.11**.
+
 ### Rappels (pesée + tour de taille 3×/semaine)
-Choisis les jours et l'heure dans **Corps → Rappels**, puis active les notifications (**Réglages → Notifications**, voir 4.e). Dans l'appli, une bannière te le rappelle aussi les jours de pesée.
+Choisis les jours et l'heure dans **Corps → Poids → Rappels**, puis active les notifications (**Réglages → Notifications**, voir 4.e). Dans l'appli, une bannière te le rappelle aussi les jours de pesée.
 
 ## 4. Le Big (coach IA) : ta clé, personne d'autre
 
@@ -216,7 +244,7 @@ Et c'est tout : chaque téléphone connecté avec son code se sauvegarde automat
    - **Android** : marche dans Chrome, installée ou non.
 4. « Envoyer une notification de test » pour vérifier. En cas de souci : **Réglages → Outils développeur → Diagnostic** (vérifie chaque maillon, avec un test « dans 1 minute » qui passe par le cron).
 
-Tu reçois : le **bilan de la semaine** le dimanche (19 h par défaut, réglable) et les **rappels de pesée** aux jours/heure choisis dans Corps → Rappels. Les clés de notification sont créées automatiquement par le relais et les messages sont chiffrés de bout en bout (seul ton téléphone peut les lire). La notif ne contient aucune donnée perso : le détail du bilan est calculé sur ton téléphone quand tu l'ouvres.
+Tu reçois : le **bilan de la semaine** le dimanche (19 h par défaut, réglable) et les **rappels de pesée**, et si tu les actives un rappel de **mobilité** et d'**eau** (réglages dans Corps → Poids → Rappels, relais v1.11 nécessaire pour ces deux-là). Les clés de notification sont créées automatiquement par le relais et les messages sont chiffrés de bout en bout (seul ton téléphone peut les lire). La notif ne contient aucune donnée perso : le détail du bilan est calculé sur ton téléphone quand tu l'ouvres.
 
 ### f. Garder la main sur le coût
 - **Fixe une limite de dépense mensuelle** sur console.anthropic.com (ex. 5 €) : c'est ton filet de sécurité.
@@ -271,7 +299,7 @@ Avec la sauvegarde cloud activée (4.d), effacer Safari/Chrome ou changer de té
 - **Nom de l'appli** : `APP_NAME` en haut de `js/app.js`, `<title>` dans `index.html`, `manifest.webmanifest`.
 - **Couleurs** : variables en haut de `css/app.css`.
 - **Exercices** : liste `PRESETS` dans `js/exercises.js` (ou crée-les dans l'appli).
-- Après chaque modification, change le numéro dans `sw.js` (`fonte-v2.4.0` → `fonte-v2.4.1`) pour que les téléphones récupèrent la mise à jour.
+- Après chaque modification, change le numéro dans `sw.js` (`fonte-v2.5.0` → `fonte-v2.5.1`) pour que les téléphones récupèrent la mise à jour.
 
 ## Structure
 ```
@@ -285,6 +313,8 @@ js/carnet.js          carnet .md (écriture, relecture) et dossier de l'ordinate
 js/voice.js           compréhension des phrases (vocal, import de carnets)
 js/mic.js             micro → texte (enregistrement, envoi au relais)
 js/nutri.js           alimentation : principes et profil de départ
+js/mobil.js           mobilité : exos, modèles, programmes en texte, suivi ; eau
+js/mobui.js           mobilité : écrans et séance guidée
 js/store.js           stockage local, chiffrement, validation
 js/coach.js           le Big (contexte + appel)
 js/config.js          adresse du relais du Big

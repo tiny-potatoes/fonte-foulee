@@ -36,6 +36,8 @@ const SYN = [
   ['p-chest-press', ['presse pectoraux', 'presse pecs', 'chest press', 'wide chest press', 'wide press', 'developpe machine', 'developpe couche machine', 'dev couche machine']],
   ['p-pecdeck', ['pec deck', 'peck deck', 'butterfly', 'ecarte', 'ecartes', 'ecarte couche', 'ecarte poulie', 'poulie vis a vis']],
   ['p-dips', ['dips', 'dip']],
+  ['p-pistol', ['pistol squat', 'pistol squats', 'pistols']],
+  ['p-hspu', ['handstand push up', 'handstand push ups', 'handstand push-up', 'hspu']],
   ['p-pushup-incl', ['pompes inclinees', 'pompe inclinee']],
   ['p-pushup-decl', ['pompes declinees', 'pompe declinee', 'pompes pieds sureleves']],
   ['p-pushup-close', ['pompes serrees', 'pompe serree', 'pompes diamant', 'pompes triceps']],

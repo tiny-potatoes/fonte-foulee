@@ -1,7 +1,7 @@
 // Le Big — relais sécurisé (Cloudflare Worker, gratuit).
 //  • POST /       → transmet les questions du Big à l'API Claude (la clé reste cachée ici)
 //  • GET/PUT /sync → sauvegarde cloud chiffrée de chaque personne (Cloudflare KV)
-//  • /push/*       → notifications (bilan du dimanche, rappels de pesée), envoyées par le Cron Trigger
+//  • /push/*       → notifications (bilan du dimanche, rappels de pesée, mobilité, eau), envoyées par le Cron Trigger
 //                    « * * * * * » (Settings → Triggers → Cron Triggers)
 //  • GET/POST /stt → mode vocal : transcrit un court enregistrement (Workers AI, Whisper). Rien n'est gardé.
 //
@@ -226,6 +226,8 @@ async function sendPush(env, sub, msg) {
 const MSG = {
   bilan: { title: '📊 Ton bilan de la semaine est prêt', body: 'Muscles travaillés, séries, rangs gagnés : touche pour voir.', go: 'bilan' },
   peser: { title: '⚖️ Jour de pesée', body: 'Poids + tour de taille, le matin à jeun.', go: 'peser' },
+  mob: { title: '🧘 Ta mobilité du jour', body: 'Quelques minutes suffisent.', go: 'mob' },
+  eau: { title: '💧 Pense à boire', body: 'Un verre d’eau maintenant ?', go: 'eau' },
   test: { title: '🔔 Ça marche !', body: 'Les notifications de Fonte & Foulée sont actives.', go: '' },
   test1: { title: '⏱️ Test dans 1 minute : réussi', body: 'Le relais envoie bien les rappels programmés. Tes pesées arriveront à l’heure.', go: '' },
 };
@@ -249,6 +251,8 @@ function cleanSub(b, owner) {
     owner, endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth }, tz,
     weekly: { on: b.weekly?.on === true, time: validTime(b.weekly?.time) || '19:00' },
     weigh: { on: b.weigh?.on === true, days, time: validTime(b.weigh?.time) || '08:00' },
+    mob: { on: b.mob?.on === true, time: validTime(b.mob?.time) || '18:30' },
+    water: { on: b.water?.on === true, times: Array.isArray(b.water?.times) ? [...new Set(b.water.times.map(validTime).filter(Boolean))].slice(0, 4) : [] },
   };
 }
 // Heure locale de l'abonné : [jour de la semaine 0-6, minutes depuis minuit]
@@ -267,6 +271,8 @@ export function dueMessages(sub, now = new Date()) {
   const out = [];
   if (sub.weekly.on && wd === 0 && inWindow(cur, sub.weekly.time)) out.push('bilan');
   if (sub.weigh.on && sub.weigh.days.includes(wd) && inWindow(cur, sub.weigh.time)) out.push('peser');
+  if (sub.mob?.on && inWindow(cur, sub.mob.time)) out.push('mob');
+  if (sub.water?.on) for (const t of sub.water.times) if (inWindow(cur, t)) out.push('eau:' + t.replace(':', ''));
   return out;
 }
 async function sha256(s) {
@@ -296,7 +302,7 @@ export default {
         const key = `sent:${id}:${k}:${day}`;
         if (await env.SYNC.get(key)) continue;
         try {
-          const st = await sendPush(env, s, MSG[k]);
+          const st = await sendPush(env, s, MSG[k.split(':')[0]]);
           if (st === 404 || st === 410) gone.add(s.endpoint);
           else if (st >= 200 && st < 300) await env.SYNC.put(key, '1', { expirationTtl: 172800 });
         } catch { /* on réessaiera à la prochaine minute */ }

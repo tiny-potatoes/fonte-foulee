@@ -1,5 +1,6 @@
 // Le Big (coach IA) : construit un résumé de tes données et l'envoie à Claude,
 // via ton relais Cloudflare (la clé API reste cachée dans le relais). Le prénom n'est jamais envoyé.
+import { logsOf, programText } from './mobil.js';
 import { h, todayISO, daysBetween, fmt } from './util.js';
 import * as L from './logic.js';
 import * as N from './nutri.js';
@@ -105,6 +106,15 @@ export function buildContext(db, pid, extra = null) {
       const extra = [s.elev ? `D+ ${s.elev} m` : null, s.hr ? `FC moy ${s.hr}` : null, s.rpe ? `effort ${s.rpe}/10` : null, s.readiness ? `forme : ${L.formLabel(s.readiness)}` : null].filter(Boolean).join(' · ');
       const times = L.RUN_KINDS[k].mode === 'blocks' ? s.blocks.map((b) => { const t = (b.times || []).filter(Boolean).map((x) => fmt(x, 2)).join('/'); return t ? `${b.dist} m : ${t} s` : null; }).filter(Boolean).join(' ; ') : '';
       out.push(`- ${s.date} · ${L.RUN_KINDS[k].label}${s.status !== 'done' ? ' (non complétée)' : ''} : ${L.runSummary(s)}${times ? ` (${times})` : ''}${extra ? ` · ${extra}` : ''}`);
+    }
+  }
+  // Mobilité : seulement les programmes que l'utilisateur a choisi de montrer
+  const mob = (db.mobProgs || []).filter((x) => x.pid === pid && x.big);
+  if (mob.length) {
+    out.push('\n## Mobilité / renfo (exos au poids du corps ; douleur de 0 à 10)');
+    for (const x of mob) {
+      const ls = logsOf(db, x).slice(-6);
+      out.push(`${programText(x)}\nÉtape actuelle : ${x.phase + 1}. Dernières séances : ${ls.map((l) => `${l.date}${l.pain != null ? ` douleur ${l.pain}` : ''}${l.next != null ? `, lendemain ${l.next}` : ''}`).join(' ; ') || 'aucune'}.`);
     }
   }
   if (out.length < 3) out.push('\n(Pas encore de données d’entraînement enregistrées.)');
